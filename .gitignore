@@ -1,0 +1,57 @@
+# --- Secrets -----------------------------------------------------------------
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# --- Python ------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# --- Node --------------------------------------------------------------------
+node_modules/
+.pnpm-store/
+apps/frontend/dist/
+apps/frontend/coverage/
+packages/*/dist/
+sdk/typescript/dist/
+*.tsbuildinfo
+.vite/
+
+# --- Local runtime data ------------------------------------------------------
+data/
+storage/
+*.sqlite
+*.sqlite3
+*.db
+
+# --- Editors / OS ------------------------------------------------------------
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.recommended.json
+
+# --- Logs --------------------------------------------------------------------
+logs/
+*.log
+npm-debug.log*
+
+# --- Internal working notes (kept locally, not part of the public repo) -------
+docs/OVERNIGHT_PROGRESS.md
+docs/SESSION_REPORT.md
+docs/FIRST_RUN_REPORT.md

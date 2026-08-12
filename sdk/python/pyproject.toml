@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cyberforge-sdk"
+version = "1.0.0"
+description = "CyberForge Plugin SDK — build backend plugins for the CyberForge platform"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "GPL-3.0-only" }
+
+# The SDK is a thin facade over the host application: it re-exports the stable
+# subset of `app.*` that plugins are allowed to depend on. It is therefore only
+# useful inside a CyberForge deployment and does not vendor the backend.
+dependencies = ["fastapi>=0.115.0"]
+
+# The CLI is standard library only and does not import `app.*`, so it runs
+# anywhere Python does — including on a reader's machine that has never seen the
+# backend. That is deliberate: `pip install cyberforge-sdk` then
+# `cyberforge login` should be the whole setup for following a lab exercise.
+[project.scripts]
+cyberforge = "cyberforge_sdk.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["cyberforge_sdk*"]

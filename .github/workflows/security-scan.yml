@@ -1,0 +1,117 @@
+name: Scheduled security scan
+
+# A CVE published today affects code that was green yesterday, so dependency
+# scanning has to run on a clock rather than only on push. Unlike the advisory
+# pass in CI, failures here are meant to be acted on.
+on:
+  schedule:
+    - cron: '0 6 * * 1' # Mondays, 06:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: write
+  issues: write
+
+jobs:
+  dependencies:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+
+      - name: Audit Python dependencies
+        id: pip
+        working-directory: apps/backend
+        run: |
+          pip install -e '.[dev]' pip-audit
+          pip-audit --strict --desc --format markdown > "$GITHUB_WORKSPACE/pip-audit.md" || echo "failed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Audit npm dependencies
+        id: npm
+        run: |
+          npm ci
+          npm audit --audit-level=high --json > npm-audit.json || echo "failed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Open an issue when something needs attention
+        if: steps.pip.outputs.failed == 'true' || steps.npm.outputs.failed == 'true'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const body = [
+              'The weekly dependency audit found vulnerabilities at HIGH or above.',
+              '',
+              '### Python',
+              '```',
+              fs.existsSync('pip-audit.md') ? fs.readFileSync('pip-audit.md', 'utf8').slice(0, 30000) : 'clean',
+              '```',
+              '',
+              `Full run: ${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
+            ].join('\n');
+
+            const title = 'Dependency audit: vulnerabilities found';
+            const existing = await github.rest.issues.listForRepo({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              state: 'open',
+              labels: 'security',
+            });
+
+            // Update the open issue rather than filing a new one each week —
+            // an inbox of near-identical issues gets ignored.
+            const match = existing.data.find((issue) => issue.title === title);
+            if (match) {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: match.number,
+                body,
+              });
+            } else {
+              await github.rest.issues.create({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                title,
+                body,
+                labels: ['security'],
+              });
+            }
+
+  images:
+    name: Published image scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [cyberforge, cyberforge-frontend]
+
+    steps:
+      - name: Scan the published image
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: ghcr.io/${{ github.repository_owner }}/${{ matrix.image }}:latest
+          format: sarif
+          output: trivy.sarif
+          severity: CRITICAL,HIGH
+          # Unfixed vulnerabilities are noise on a schedule: there is nothing to
+          # upgrade to. They still appear in the on-demand scan.
+          ignore-unfixed: true
+
+      - uses: github/codeql-action/upload-sarif@v3
+        if: always()
+        with:
+          sarif_file: trivy.sarif
+          category: scheduled-${{ matrix.image }}

@@ -1,0 +1,118 @@
+{
+  "slug": "hello-cyberforge",
+  "name": "Hello CyberForge",
+  "version": "1.0.0",
+  "api_version": "1.0",
+  "description": "Reference plugin demonstrating every extension point: backend routes, a dashboard widget, a frontend page, a theme and a lab template.",
+  "author": "CyberForge",
+  "homepage": "https://cyberforge.local/docs/plugins",
+  "license": "MIT",
+  "icon": "puzzle",
+
+  "capabilities": [
+    "backend_module",
+    "routes",
+    "widget",
+    "frontend_page",
+    "theme",
+    "lab_template"
+  ],
+
+  "backend_module": "backend",
+  "routes": {
+    "mount_path": "",
+    "router_attribute": "api",
+    "tags": ["hello-cyberforge"]
+  },
+
+  "widgets": [
+    {
+      "id": "hello-stats",
+      "title": "Plugin demo",
+      "component": "HelloStatsWidget",
+      "default_size": "medium",
+      "description": "Shows that a plugin can contribute a dashboard widget."
+    }
+  ],
+
+  "pages": [
+    {
+      "path": "hello",
+      "title": "Hello Plugin",
+      "component": "HelloPage",
+      "icon": "puzzle",
+      "nav_section": "plugins",
+      "required_permission": "plugin:read"
+    }
+  ],
+
+  "themes": [
+    {
+      "id": "forge-amber",
+      "name": "Forge Amber",
+      "mode": "dark",
+      "tokens": {
+        "--color-accent": "#f59e0b",
+        "--color-accent-hover": "#d97706",
+        "--color-accent-soft": "rgba(245, 158, 11, 0.14)"
+      }
+    }
+  ],
+
+  "lab_templates": [
+    {
+      "slug": "hello-plugin-lab",
+      "name": "Hello Plugin Lab",
+      "summary": "A one-container lab contributed by the example plugin.",
+      "description": "Demonstrates that a plugin can register a lab template that behaves exactly like a built-in one.",
+      "category": "general",
+      "difficulty": "beginner",
+      "icon": "puzzle",
+      "estimated_memory_mb": 128,
+      "estimated_duration_minutes": 15,
+      "spec": {
+        "name": "Hello Plugin Lab",
+        "description": "Single Alpine container, isolated network.",
+        "category": "general",
+        "difficulty": "beginner",
+        "memory_limit_mb": 256,
+        "auto_sleep_minutes": 30,
+        "tags": ["plugin", "example"],
+        "services": [
+          {
+            "name": "hello",
+            "description": "Idle Alpine container to shell into.",
+            "image": "alpine:3.20",
+            "command": "sleep infinity",
+            "networks": ["labnet"],
+            "memory_limit_mb": 128,
+            "position": 0,
+            "is_entrypoint": true
+          }
+        ]
+      }
+    }
+  ],
+
+  "settings_schema": {
+    "type": "object",
+    "properties": {
+      "greeting": {
+        "type": "string",
+        "title": "Greeting",
+        "description": "Text returned by the /hello endpoint.",
+        "default": "Hello from the CyberForge plugin system"
+      },
+      "show_widget": {
+        "type": "boolean",
+        "title": "Show dashboard widget",
+        "default": true
+      }
+    }
+  },
+
+  "default_settings": {
+    "greeting": "Hello from the CyberForge plugin system",
+    "show_widget": true
+  }
+}

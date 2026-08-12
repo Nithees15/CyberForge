@@ -1,0 +1,128 @@
+# Alerting rules.
+#
+# Thresholds are set for a workstation running labs, not a production server:
+# brief spikes while a lab starts are normal and must not fire.
+
+groups:
+  - name: cyberforge-availability
+    interval: 30s
+    rules:
+      - alert: BackendDown
+        expr: up{job="cyberforge-backend"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: The CyberForge backend is not responding to scrapes
+          description: >-
+            Prometheus has been unable to scrape the backend for over a minute.
+            The API is likely down; check `docker compose logs backend`.
+
+      - alert: DockerEngineUnavailable
+        expr: cyberforge_docker_available == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: The Docker engine is unreachable
+          description: >-
+            CyberForge cannot reach Docker. The platform still runs, but labs
+            cannot be started and container views will be empty. This is expected
+            if Docker integration is intentionally disabled.
+
+  - name: cyberforge-resources
+    interval: 30s
+    rules:
+      - alert: HostMemoryHigh
+        expr: >-
+          (cyberforge_system_memory_bytes{kind="used"}
+            / cyberforge_system_memory_bytes{kind="total"}) * 100 > 90
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Host memory usage above 90%
+          description: >-
+            Sustained high memory pressure. CyberForge will refuse to start
+            further labs once free memory drops below its floor. Consider
+            sleeping or stopping idle labs.
+
+      - alert: HostDiskCritical
+        expr: >-
+          (cyberforge_system_disk_bytes{kind="used"}
+            / cyberforge_system_disk_bytes{kind="total"}) * 100 > 90
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: Disk usage above 90% on {{ $labels.path }}
+          description: >-
+            Snapshots, images and container layers consume disk quickly. Prune
+            unused Docker resources or delete old snapshots and reports.
+
+      - alert: BackendMemoryGrowth
+        expr: cyberforge_process_memory_bytes > 600 * 1024 * 1024
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: Backend RSS above 600 MB
+          description: >-
+            The backend normally idles at roughly 100–150 MB. Sustained growth
+            well beyond that suggests a leak and is worth investigating.
+
+  - name: cyberforge-application
+    interval: 30s
+    rules:
+      - alert: HighErrorRate
+        expr: >-
+          sum(rate(cyberforge_http_requests_total{status=~"5.."}[5m]))
+            / clamp_min(sum(rate(cyberforge_http_requests_total[5m])), 0.001) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Over 5% of API requests are failing with 5xx
+          description: >-
+            Check the backend logs. A sustained 5xx rate usually indicates a
+            database problem or an unhandled exception in a hot path.
+
+      - alert: AuthenticationFailureSpike
+        expr: >-
+          sum(rate(cyberforge_auth_events_total{event="login",result="failure"}[5m])) > 0.5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Elevated authentication failure rate
+          description: >-
+            More than roughly 30 failed sign-ins per minute sustained over five
+            minutes. CyberForge locks accounts after repeated failures, but the
+            pattern is worth reviewing in the audit trail.
+
+      - alert: LabOperationFailures
+        expr: >-
+          sum(rate(cyberforge_lab_operations_total{result="failure"}[10m])) > 0.1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Lab lifecycle operations are failing repeatedly
+          description: >-
+            Check Docker availability, host capacity, and whether the images
+            referenced by the failing labs can be pulled.
+
+      - alert: SlowApiResponses
+        expr: >-
+          histogram_quantile(
+            0.95,
+            sum(rate(cyberforge_http_request_duration_seconds_bucket[5m])) by (le, path)
+          ) > 2
+        for: 10m
+        labels:
+          severity: info
+        annotations:
+          summary: 95th-percentile latency above 2s on {{ $labels.path }}
+          description: >-
+            Some endpoints (report generation, image pulls) are legitimately
+            slow. Investigate if this appears on a read endpoint.

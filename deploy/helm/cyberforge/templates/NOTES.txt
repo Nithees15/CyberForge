@@ -1,0 +1,51 @@
+CyberForge {{ .Chart.AppVersion }} is deploying.
+
+  kubectl -n {{ .Release.Namespace }} rollout status deploy/{{ include "cyberforge.fullname" . }}-api
+
+Reach it:
+{{- if .Values.ingress.enabled }}
+  http{{ if .Values.ingress.tls.enabled }}s{{ end }}://{{ .Values.ingress.host }}
+{{- else }}
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "cyberforge.fullname" . }}-{{ if .Values.frontend.enabled }}frontend {{ .Values.service.frontendPort }}{{ else }}api {{ .Values.service.apiPort }}{{ end }}
+{{- end }}
+
+First administrator — no account is created automatically in this chart:
+
+  kubectl -n {{ .Release.Namespace }} exec deploy/{{ include "cyberforge.fullname" . }}-api -- \
+    python -m app.cli create-admin --username admin --email admin@example.com
+
+Worth knowing:
+
+{{- if not .Values.labOrchestration.enabled }}
+  * Lab orchestration is DISABLED. Engagements, findings, reports, users and the
+    API all work; starting lab containers does not. Enable it with
+    labOrchestration.enabled=true — and read docs/SECURITY.md first, because
+    mounting the node's Docker socket grants root-equivalent access to that node.
+{{- else if eq .Values.labOrchestration.mode "socket" }}
+  * Lab orchestration mounts the node's Docker socket. Pods that can reach it
+    have root-equivalent access to that node. Restrict scheduling to a dedicated
+    node pool.
+{{- end }}
+
+{{- if .Values.postgresql.enabled }}
+  * The bundled PostgreSQL is a single pod with no replication and no backup.
+    Use a managed database for anything you would be unhappy to lose:
+    postgresql.enabled=false, and fill the `external` block.
+{{- end }}
+
+{{- if and (gt (int .Values.api.replicaCount) 1) .Values.api.runWorkerInProcess }}
+  * WARNING: api.runWorkerInProcess is true with {{ .Values.api.replicaCount }}
+    API replicas. Every replica will poll the job queue. Claims are atomic so
+    this is correct, but it wastes database round-trips — prefer
+    worker.enabled=true with api.runWorkerInProcess=false.
+{{- end }}
+
+{{- if not .Values.config.mfaEnforceForAdmins }}
+  * MFA is not enforced for administrators. An administrator can reach the
+    container runtime; a password alone is thin protection for that.
+{{- end }}
+
+{{- if .Values.config.docsEnabled }}
+  * API docs are served at /docs. Turn this off in production
+    (config.docsEnabled=false) unless you intend them to be public.
+{{- end }}

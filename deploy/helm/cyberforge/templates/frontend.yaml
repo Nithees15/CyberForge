@@ -1,0 +1,163 @@
+{{- if .Values.frontend.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "cyberforge.fullname" . }}-frontend
+  labels:
+    {{- include "cyberforge.labels" . | nindent 4 }}
+    app.kubernetes.io/component: frontend
+spec:
+  replicas: {{ .Values.frontend.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "cyberforge.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: frontend
+  template:
+    metadata:
+      labels:
+        {{- include "cyberforge.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: frontend
+    spec:
+      {{- with .Values.image.pullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: frontend
+          image: "{{ .Values.image.registry }}/{{ .Values.frontendImage.repository }}:{{ .Values.frontendImage.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            # nginx proxies /api to the API Service, so the SPA needs no
+            # build-time API URL and the same image works in every environment.
+            - name: API_UPSTREAM
+              value: http://{{ include "cyberforge.fullname" . }}-api:{{ .Values.service.apiPort }}
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          resources:
+            {{- toYaml .Values.frontend.resources | nindent 12 }}
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          volumeMounts:
+            # nginx writes its pid and temp bodies; the root filesystem is
+            # read-only, so these need real mounts.
+            - name: nginx-cache
+              mountPath: /var/cache/nginx
+            - name: nginx-run
+              mountPath: /var/run
+      volumes:
+        - name: nginx-cache
+          emptyDir: {}
+        - name: nginx-run
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "cyberforge.fullname" . }}-frontend
+  labels:
+    {{- include "cyberforge.labels" . | nindent 4 }}
+    app.kubernetes.io/component: frontend
+spec:
+  type: {{ .Values.service.type }}
+  ports:
+    - port: {{ .Values.service.frontendPort }}
+      targetPort: http
+      name: http
+  selector:
+    {{- include "cyberforge.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: frontend
+{{- end }}
+
+{{- if .Values.ingress.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "cyberforge.fullname" . }}
+  labels:
+    {{- include "cyberforge.labels" . | nindent 4 }}
+  {{- with .Values.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  ingressClassName: {{ .Values.ingress.className }}
+  {{- if .Values.ingress.tls.enabled }}
+  tls:
+    - hosts:
+        - {{ .Values.ingress.host }}
+      secretName: {{ .Values.ingress.tls.secretName }}
+  {{- end }}
+  rules:
+    - host: {{ .Values.ingress.host }}
+      http:
+        paths:
+          # The API path is listed first: ingress controllers match the longest
+          # prefix, but making the ordering explicit avoids depending on that.
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "cyberforge.fullname" . }}-api
+                port:
+                  number: {{ .Values.service.apiPort }}
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "cyberforge.fullname" . }}-{{ if .Values.frontend.enabled }}frontend{{ else }}api{{ end }}
+                port:
+                  number: {{ if .Values.frontend.enabled }}{{ .Values.service.frontendPort }}{{ else }}{{ .Values.service.apiPort }}{{ end }}
+{{- end }}
+
+{{- if .Values.networkPolicy.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "cyberforge.fullname" . }}
+  labels:
+    {{- include "cyberforge.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "cyberforge.selectorLabels" . | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "cyberforge.selectorLabels" . | nindent 14 }}
+        # Ingress controllers usually live in their own namespace; adjust this
+        # selector to match yours.
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress-nginx
+  egress:
+    # Same-namespace traffic (database, cache).
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "cyberforge.selectorLabels" . | nindent 14 }}
+    # DNS.
+    - to:
+        - namespaceSelector: {}
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    # Outbound HTTPS: OIDC discovery, webhook delivery, image scanning.
+    - ports:
+        - protocol: TCP
+          port: 443
+{{- end }}

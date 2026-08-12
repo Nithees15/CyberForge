@@ -1,0 +1,27 @@
+{
+  "name": "@cyberforge/plugin-sdk",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Frontend plugin SDK for CyberForge — types and helpers for building plugin pages, widgets and themes.",
+  "license": "GPL-3.0-only",
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@cyberforge/shared-types": "*"
+  },
+  "peerDependencies": {
+    "react": ">=18"
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.2",
+    "typescript": "^5.7.2"
+  }
+}

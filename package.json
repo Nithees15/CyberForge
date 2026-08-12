@@ -1,0 +1,30 @@
+{
+  "name": "cyberforge",
+  "version": "1.0.0",
+  "private": true,
+  "description": "CyberForge — a local-first cybersecurity laboratory platform.",
+  "license": "GPL-3.0-only",
+  "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "workspaces": [
+    "apps/frontend",
+    "packages/*",
+    "sdk/typescript"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace @cyberforge/frontend",
+    "build": "npm run build --workspace @cyberforge/shared-types && npm run build --workspace @cyberforge/plugin-sdk && npm run build --workspace @cyberforge/frontend",
+    "lint": "npm run lint --workspace @cyberforge/frontend",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm run test --workspace @cyberforge/frontend",
+    "test:coverage": "npm run test:coverage --workspace @cyberforge/frontend",
+    "format": "prettier --write \"apps/frontend/src/**/*.{ts,tsx,css}\" \"packages/**/src/**/*.ts\" \"sdk/typescript/src/**/*.ts\"",
+    "format:check": "prettier --check \"apps/frontend/src/**/*.{ts,tsx,css}\""
+  },
+  "devDependencies": {
+    "prettier": "^3.4.2",
+    "typescript": "^5.7.2"
+  }
+}

@@ -1,0 +1,68 @@
+{{- if .Values.worker.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "cyberforge.fullname" . }}-worker
+  labels:
+    {{- include "cyberforge.labels" . | nindent 4 }}
+    app.kubernetes.io/component: worker
+spec:
+  replicas: {{ .Values.worker.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "cyberforge.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: worker
+  # Recreate rather than RollingUpdate: two generations of workers claiming
+  # from the same queue is safe (claims are atomic and leases expire), but a
+  # clean handover keeps job logs attributable to one worker version.
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        {{- include "cyberforge.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: worker
+    spec:
+      serviceAccountName: {{ include "cyberforge.serviceAccountName" . }}
+      {{- with .Values.image.pullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      # A job holding a lease should be allowed to finish; the lease is 300s by
+      # default, so this gives the worker room to drain rather than being killed
+      # mid-flight and leaving work to be reclaimed.
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: worker
+          image: "{{ .Values.image.registry }}/{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ['python', '-m', 'app.cli', 'worker']
+          env:
+            {{- include "cyberforge.env" . | nindent 12 }}
+            # The API's init container owns migrations; a worker that also
+            # migrated would race it on a cold start.
+            - name: CYBERFORGE_BOOTSTRAP_ENABLED
+              value: "false"
+            - name: CYBERFORGE_JOBS_RUN_IN_API
+              value: "false"
+          resources:
+            {{- toYaml .Values.worker.resources | nindent 12 }}
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          volumeMounts:
+            {{- include "cyberforge.writableVolumeMounts" . | nindent 12 }}
+            {{- if and .Values.labOrchestration.enabled (eq .Values.labOrchestration.mode "socket") }}
+            - name: docker-socket
+              mountPath: /var/run/docker.sock
+            {{- end }}
+      volumes:
+        {{- include "cyberforge.writableVolumes" . | nindent 8 }}
+        {{- if and .Values.labOrchestration.enabled (eq .Values.labOrchestration.mode "socket") }}
+        - name: docker-socket
+          hostPath:
+            path: {{ .Values.labOrchestration.hostPath }}
+            type: Socket
+        {{- end }}
+{{- end }}

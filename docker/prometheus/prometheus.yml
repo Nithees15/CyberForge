@@ -1,0 +1,43 @@
+# Prometheus configuration for CyberForge.
+#
+# Scrape interval is 15s: fine-grained enough to see a lab start, coarse enough
+# that the TSDB stays small on a laptop.
+
+global:
+  scrape_interval: 15s
+  scrape_timeout: 10s
+  evaluation_interval: 30s
+  external_labels:
+    platform: cyberforge
+
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+scrape_configs:
+  # ---------------------------------------------------------------- backend
+  - job_name: cyberforge-backend
+    metrics_path: /metrics
+    static_configs:
+      - targets: ['backend:8000']
+        labels:
+          service: backend
+          component: api
+    # The /metrics handler refreshes host gauges lazily at scrape time
+    # (ADR-0009), so a scrape is what drives resource sampling — there is no
+    # separate poller to align with.
+
+  # --------------------------------------------------------------- self
+  - job_name: prometheus
+    static_configs:
+      - targets: ['localhost:9090']
+        labels:
+          service: prometheus
+
+# Alertmanager is not deployed by default — CyberForge is a single-operator
+# local platform, and routing alerts to email/Slack implies infrastructure that
+# does not exist here. Rules still evaluate and are visible in the Prometheus UI
+# and the Grafana alert list.
+# alerting:
+#   alertmanagers:
+#     - static_configs:
+#         - targets: ['alertmanager:9093']

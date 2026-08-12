@@ -1,0 +1,440 @@
+# =============================================================================
+# CyberForge — full stack
+#
+#     cp .env.example .env
+#     docker compose up -d
+#
+# Then open http://localhost:3000
+#
+# The core profile (default) starts PostgreSQL, Redis, MinIO, the backend and
+# the frontend. The observability stack is opt-in:
+#
+#     docker compose --profile monitoring up -d
+#
+# That split is deliberate: Prometheus + Grafana + Loki add roughly 400 MB of
+# resident memory, which conflicts with the low-idle-footprint goal for anyone
+# who just wants to run labs.
+# =============================================================================
+
+name: cyberforge
+
+# ---------------------------------------------------------------- anchors ---
+x-restart: &restart
+  restart: unless-stopped
+
+x-logging: &logging
+  logging:
+    driver: json-file
+    options:
+      max-size: '10m'
+      max-file: '3'
+
+# Shared by the API and the worker: one definition means the two cannot
+# drift apart, which would surface as jobs behaving differently from the
+# requests that enqueued them.
+x-backend-env: &backend-env
+  CYBERFORGE_ENV: ${CYBERFORGE_ENV:-development}
+  CYBERFORGE_DEBUG: ${CYBERFORGE_DEBUG:-true}
+  CYBERFORGE_LOG_LEVEL: ${CYBERFORGE_LOG_LEVEL:-INFO}
+  CYBERFORGE_LOG_FORMAT: ${CYBERFORGE_LOG_FORMAT:-json}
+  CYBERFORGE_SECRET_KEY: ${CYBERFORGE_SECRET_KEY:?set CYBERFORGE_SECRET_KEY in .env}
+  CYBERFORGE_CORS_ORIGINS: ${CYBERFORGE_CORS_ORIGINS:-http://localhost:3000,http://localhost:5173}
+
+  POSTGRES_HOST: postgres
+  POSTGRES_PORT: 5432
+  POSTGRES_USER: ${POSTGRES_USER:-cyberforge}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cyberforge}
+  POSTGRES_DB: ${POSTGRES_DB:-cyberforge}
+
+  CYBERFORGE_REDIS_URL: redis://redis:6379/0
+  CYBERFORGE_REDIS_OPTIONAL: ${CYBERFORGE_REDIS_OPTIONAL:-true}
+
+  CYBERFORGE_STORAGE_BACKEND: ${CYBERFORGE_STORAGE_BACKEND:-s3}
+  CYBERFORGE_S3_ENDPOINT: minio:9000
+  CYBERFORGE_S3_ACCESS_KEY: ${MINIO_ROOT_USER:-cyberforge}
+  CYBERFORGE_S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-cyberforge123}
+  CYBERFORGE_S3_BUCKET: ${CYBERFORGE_S3_BUCKET:-cyberforge}
+  CYBERFORGE_S3_SECURE: 'false'
+  CYBERFORGE_STORAGE_LOCAL_PATH: /var/lib/cyberforge/storage
+
+  CYBERFORGE_DOCKER_ENABLED: ${CYBERFORGE_DOCKER_ENABLED:-true}
+  CYBERFORGE_DOCKER_HOST: unix:///var/run/docker.sock
+  CYBERFORGE_DOCKER_EXEC_ENABLED: ${CYBERFORGE_DOCKER_EXEC_ENABLED:-false}
+  # Image build runs `RUN` as root on the daemon host — off unless asked, and
+  # the hardened socket proxy above denies it too unless this is set (ADR-0054).
+  CYBERFORGE_IMAGE_BUILD_ENABLED: ${CYBERFORGE_IMAGE_BUILD_ENABLED:-false}
+  # Volume capture copies lab data into object storage — off by default (ADR-0048).
+  CYBERFORGE_SNAPSHOT_VOLUME_CAPTURE_ENABLED: ${CYBERFORGE_SNAPSHOT_VOLUME_CAPTURE_ENABLED:-false}
+
+  CYBERFORGE_PLUGINS_DIR: /app/plugins
+  CYBERFORGE_PLUGINS_ENABLED: ${CYBERFORGE_PLUGINS_ENABLED:-true}
+
+  CYBERFORGE_BOOTSTRAP_ADMIN_EMAIL: ${CYBERFORGE_BOOTSTRAP_ADMIN_EMAIL:-admin@cyberforge.local}
+  CYBERFORGE_BOOTSTRAP_ADMIN_USERNAME: ${CYBERFORGE_BOOTSTRAP_ADMIN_USERNAME:-admin}
+  CYBERFORGE_BOOTSTRAP_ADMIN_PASSWORD: ${CYBERFORGE_BOOTSTRAP_ADMIN_PASSWORD:-ChangeMe!2024}
+
+services:
+  # ==========================================================================
+  # PostgreSQL — the only hard dependency
+  # ==========================================================================
+  postgres:
+    image: postgres:16-alpine
+    container_name: cyberforge-postgres
+    <<: [*restart, *logging]
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-cyberforge}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cyberforge}
+      POSTGRES_DB: ${POSTGRES_DB:-cyberforge}
+      # Deterministic collation, so index ordering does not depend on the host.
+      POSTGRES_INITDB_ARGS: '--encoding=UTF8 --locale=C'
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    ports:
+      - '${POSTGRES_HOST_PORT:-5432}:5432'
+    networks:
+      - cyberforge
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-cyberforge} -d ${POSTGRES_DB:-cyberforge}']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    # Tuned for a laptop rather than a server: enough shared buffers to be
+    # responsive, small enough to leave room for the labs themselves.
+    command:
+      - postgres
+      - -c
+      - shared_buffers=128MB
+      - -c
+      - max_connections=60
+      - -c
+      - work_mem=4MB
+
+  # ==========================================================================
+  # Redis — optional; the backend falls back to an in-process cache
+  # ==========================================================================
+  redis:
+    image: redis:7-alpine
+    container_name: cyberforge-redis
+    <<: [*restart, *logging]
+    command:
+      - redis-server
+      - --save
+      - ''
+      - --appendonly
+      - 'no'
+      - --maxmemory
+      - 128mb
+      - --maxmemory-policy
+      - allkeys-lru
+    ports:
+      - '${REDIS_HOST_PORT:-6379}:6379'
+    networks:
+      - cyberforge
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  # ==========================================================================
+  # MinIO — optional; the backend falls back to filesystem storage
+  # ==========================================================================
+  minio:
+    image: minio/minio:RELEASE.2024-12-18T13-15-44Z
+    container_name: cyberforge-minio
+    <<: [*restart, *logging]
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-cyberforge}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-cyberforge123}
+      MINIO_BROWSER_REDIRECT_URL: http://localhost:${MINIO_CONSOLE_HOST_PORT:-9001}
+    volumes:
+      - minio-data:/data
+    ports:
+      - '${MINIO_HOST_PORT:-9000}:9000'
+      - '${MINIO_CONSOLE_HOST_PORT:-9001}:9001'
+    networks:
+      - cyberforge
+    healthcheck:
+      test: ['CMD', 'mc', 'ready', 'local']
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  # ==========================================================================
+  # Backend — FastAPI
+  # ==========================================================================
+  backend:
+    build:
+      context: .
+      dockerfile: docker/backend/Dockerfile
+      args:
+        DOCKER_GID: ${DOCKER_GID:-999}
+    container_name: cyberforge-backend
+    <<: [*restart, *logging]
+    # The socket's owning group differs by host and is not knowable at build
+    # time: a Linux host uses the `docker` group (commonly 999), while Docker
+    # Desktop's VM presents it as root:root, gid 0. Baking one guess into the
+    # image left the container unable to read the socket on Docker Desktop, so
+    # the group is added at *run* time instead. `scripts/install.*` detects the
+    # real value; see docs/SECURITY.md on why this mount is root-equivalent
+    # regardless of which group grants it.
+    group_add:
+      - '${DOCKER_GID:-999}'
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+      minio:
+        condition: service_started
+    environment:
+      <<: *backend-env
+    volumes:
+      # Read-only socket: CyberForge needs to manage containers, but the mount
+      # is still effectively root on the host — see docs/SECURITY.md.
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./plugins:/app/plugins:ro
+      - backend-storage:/var/lib/cyberforge/storage
+    ports:
+      - '${BACKEND_HOST_PORT:-8000}:8000'
+    networks:
+      - cyberforge
+    labels:
+      io.cyberforge.component: backend
+
+  # ==========================================================================
+  # Docker socket proxy — narrows what the platform can ask the daemon to do
+  #
+  # Mounting /var/run/docker.sock into the backend grants root-equivalent
+  # control of the host: anything that can talk to the daemon can start a
+  # privileged container that mounts /. That is inherent to managing containers,
+  # but the *surface* can be cut down.
+  #
+  # This proxy exposes only the daemon endpoints CyberForge actually uses and
+  # refuses the rest. Notably it denies the ones that matter most if the backend
+  # is ever compromised: no image build, no swarm, no secrets, no plugin load.
+  #
+  #     docker compose --profile hardened up -d
+  #
+  # with, in .env:
+  #     CYBERFORGE_DOCKER_HOST=tcp://docker-proxy:2375
+  #
+  # The proxy still holds the real socket, so it is the new trust boundary —
+  # this reduces blast radius, it does not eliminate it.
+  # ==========================================================================
+  docker-proxy:
+    image: tecnativa/docker-socket-proxy:0.3.0
+    container_name: cyberforge-docker-proxy
+    profiles: [hardened]
+    <<: [*restart, *logging]
+    environment:
+      # Everything CyberForge needs to run labs.
+      CONTAINERS: 1
+      IMAGES: 1
+      NETWORKS: 1
+      VOLUMES: 1
+      EXEC: ${CYBERFORGE_DOCKER_EXEC_ENABLED:-0}
+      POST: 1
+      INFO: 1
+      # Follows the application gate rather than being hard-denied. Left at 0,
+      # the proxy would 403 every build while the API reported the feature as
+      # enabled — the operator turns it on in one place and it silently does
+      # not work in the other. Both default to off, so the hardened profile is
+      # no more permissive than before unless asked (ADR-0054).
+      BUILD: ${CYBERFORGE_IMAGE_BUILD_ENABLED:-0}
+      # Everything it does not need, denied explicitly rather than by omission.
+      COMMIT: 0
+      CONFIGS: 0
+      DISTRIBUTION: 0
+      NODES: 0
+      PLUGINS: 0
+      SECRETS: 0
+      SERVICES: 0
+      SESSION: 0
+      SWARM: 0
+      SYSTEM: 0
+      TASKS: 0
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - cyberforge
+    labels:
+      io.cyberforge.component: docker-proxy
+
+  # ==========================================================================
+  # Background worker
+  #
+  # Optional. By default the API runs the worker in-process, which is right for
+  # a single-machine install. Start this instead — with
+  # CYBERFORGE_JOBS_RUN_IN_API=false — when long-running jobs (image scans,
+  # snapshot exports) should not compete with request handling for the event
+  # loop:
+  #
+  #     docker compose --profile worker up -d
+  # ==========================================================================
+  worker:
+    build:
+      context: .
+      dockerfile: docker/backend/Dockerfile
+      args:
+        DOCKER_GID: ${DOCKER_GID:-999}
+    container_name: cyberforge-worker
+    profiles: [worker]
+    <<: [*restart, *logging]
+    # Same reasoning as the backend: the socket group is a host property.
+    group_add:
+      - '${DOCKER_GID:-999}'
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: ['python', '-m', 'app.cli', 'worker']
+    environment:
+      <<: *backend-env
+      # The API owns migrations and seeding; a worker that also bootstrapped
+      # would race it on a cold start.
+      CYBERFORGE_BOOTSTRAP_ENABLED: 'false'
+      CYBERFORGE_JOBS_RUN_IN_API: 'false'
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./plugins:/app/plugins:ro
+      - backend-storage:/var/lib/cyberforge/storage
+    networks:
+      - cyberforge
+    labels:
+      io.cyberforge.component: worker
+
+  # ==========================================================================
+  # Frontend — nginx serving the SPA and proxying the API
+  # ==========================================================================
+  frontend:
+    build:
+      context: .
+      dockerfile: docker/frontend/Dockerfile
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-}
+    container_name: cyberforge-frontend
+    <<: [*restart, *logging]
+    depends_on:
+      backend:
+        condition: service_started
+    ports:
+      - '${FRONTEND_HOST_PORT:-3000}:8080'
+    networks:
+      - cyberforge
+    labels:
+      io.cyberforge.component: frontend
+
+  # ==========================================================================
+  # Observability — opt-in: docker compose --profile monitoring up -d
+  # ==========================================================================
+  prometheus:
+    image: prom/prometheus:v3.1.0
+    container_name: cyberforge-prometheus
+    profiles: ['monitoring']
+    <<: [*restart, *logging]
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--storage.tsdb.retention.time=15d'
+      - '--web.enable-lifecycle'
+    volumes:
+      - ./docker/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./docker/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - '${PROMETHEUS_HOST_PORT:-9090}:9090'
+    networks:
+      - cyberforge
+    healthcheck:
+      test: ['CMD', 'wget', '--spider', '-q', 'http://localhost:9090/-/healthy']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    container_name: cyberforge-grafana
+    profiles: ['monitoring']
+    <<: [*restart, *logging]
+    depends_on:
+      - prometheus
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: 'false'
+      GF_ANALYTICS_REPORTING_ENABLED: 'false'
+      GF_ANALYTICS_CHECK_FOR_UPDATES: 'false'
+      GF_NEWS_NEWS_FEED_ENABLED: 'false'
+      GF_INSTALL_PLUGINS: ''
+    volumes:
+      - ./docker/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./docker/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - '${GRAFANA_HOST_PORT:-3001}:3000'
+    networks:
+      - cyberforge
+
+  loki:
+    image: grafana/loki:3.3.2
+    container_name: cyberforge-loki
+    profiles: ['monitoring']
+    <<: [*restart, *logging]
+    command: -config.file=/etc/loki/config.yml
+    volumes:
+      - ./docker/loki/config.yml:/etc/loki/config.yml:ro
+      - loki-data:/loki
+    ports:
+      - '${LOKI_HOST_PORT:-3100}:3100'
+    networks:
+      - cyberforge
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -q --spider http://localhost:3100/ready || exit 1']
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  promtail:
+    image: grafana/promtail:3.3.2
+    container_name: cyberforge-promtail
+    profiles: ['monitoring']
+    <<: [*restart, *logging]
+    depends_on:
+      - loki
+    command: -config.file=/etc/promtail/config.yml
+    volumes:
+      - ./docker/promtail/config.yml:/etc/promtail/config.yml:ro
+      # Container stdout/stderr lives here; promtail tails it and attaches the
+      # Docker labels so logs are queryable per service in Grafana.
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - promtail-positions:/tmp
+    networks:
+      - cyberforge
+
+networks:
+  cyberforge:
+    name: cyberforge
+    driver: bridge
+    labels:
+      io.cyberforge.managed: 'true'
+
+volumes:
+  postgres-data:
+    name: cyberforge-postgres-data
+  minio-data:
+    name: cyberforge-minio-data
+  backend-storage:
+    name: cyberforge-backend-storage
+  prometheus-data:
+    name: cyberforge-prometheus-data
+  grafana-data:
+    name: cyberforge-grafana-data
+  loki-data:
+    name: cyberforge-loki-data
+  promtail-positions:
+    name: cyberforge-promtail-positions

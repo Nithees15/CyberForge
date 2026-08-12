@@ -1,0 +1,861 @@
+# =============================================================================
+# CyberForge — plain Kubernetes manifests
+#
+# Generated from the Helm chart with:
+#
+#   helm template cyberforge deploy/helm/cyberforge #     --namespace cyberforge #     --set secretKey=$(openssl rand -hex 32) #     --set postgresql.password=$(openssl rand -hex 16) #     --set ingress.enabled=true
+#
+# Provided for clusters where Helm is not available. Prefer the chart if you
+# have it: this file is a snapshot and will not track chart changes.
+#
+# BEFORE APPLYING:
+#   1. Replace both REPLACE_ME_* placeholders in the Secret below. The
+#      secret-key signs JWTs and derives the at-rest encryption key for stored
+#      TOTP and OIDC secrets — rotating it later makes those unreadable.
+#   2. Set the ingress host (currently cyberforge.example.com).
+#   3. Lab orchestration is DISABLED here. Engagements, findings, reports and
+#      the API all work; starting lab containers does not. See
+#      deploy/helm/cyberforge/values.yaml and docs/SECURITY.md before enabling.
+#
+#   kubectl create namespace cyberforge
+#   kubectl -n cyberforge apply -f deploy/kubernetes/cyberforge.yaml
+# =============================================================================
+---
+---
+# Source: cyberforge/templates/api.yaml
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: cyberforge-api
+  labels:
+    helm.sh/chart: cyberforge-1.1.0
+    app.kubernetes.io/name: cyberforge
+    app.kubernetes.io/instance: cyberforge
+    app.kubernetes.io/version: "1.1.0"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: cyberforge
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: cyberforge
+      app.kubernetes.io/instance: cyberforge
+      app.kubernetes.io/component: api
+---
+# Source: cyberforge/templates/secret.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: cyberforge
+  labels:
+    helm.sh/chart: cyberforge-1.1.0
+    app.kubernetes.io/name: cyberforge
+    app.kubernetes.io/instance: cyberforge
+    app.kubernetes.io/version: "1.1.0"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: cyberforge
+# CyberForge does not call the Kubernetes API, so it needs no token mounted.
+automountServiceAccountToken: false
+---
+# Source: cyberforge/templates/secret.yaml
+apiVersion: v1
+kind: Secret
+metadata:
+  name: cyberforge
+  labels:
+    helm.sh/chart: cyberforge-1.1.0
+    app.kubernetes.io/name: cyberforge
+    app.kubernetes.io/instance: cyberforge
+    app.kubernetes.io/version: "1.1.0"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: cyberforge
+type: Opaque
+stringData:
+  # Required. Signs JWTs and is the derivation root for at-rest encryption of
+  # TOTP and OIDC client secrets â€” rotating it makes those unreadable.
+  secret-key: "REPLACE_ME_WITH_openssl_rand_hex_32"
+  postgres-password: "REPLACE_ME_WITH_A_STRONG_PASSWORD"
+---
+# Source: cyberforge/templates/secret.yaml
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: cyberforge-storage
+  labels:
+    helm.sh/chart: cyberforge-1.1.0
+    app.kubernetes.io/name: cyberforge
+    app.kubernetes.io/instance: cyberforge
+    app.kubernetes.io/version: "1.1.0"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: cyberforge
+spec:
+  accessModes:
+    # ReadWriteMany because the API and the worker both write artefacts. On a
+    # cluster without an RWX StorageClass, use storage.backend=s3 instead.
+    - ReadWriteMany
+  resources:
+    requests:
+      storage: 20Gi
+---
+# Source: cyberforge/templates/api.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: cyberforge-api
+  labels:
+    helm.sh/chart: cyberforge-1.1.0
+    app.kubernetes.io/name: cyberforge
+    app.kubernetes.io/instance: cyberforge
+    app.kubernetes.io/version: "1.1.0"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: cyberforge
+    app.kubernetes.io/component: api
+spec:
+  type: ClusterIP
+  ports:
+    - port: 8000
+      targetPort: http
+      name: http
+  selector:
+    app.kubernetes.io/name: cyberforge
+    app.kubernetes.io/instance: cyberforge
+    app.kubernetes.io/component: api
+---
+# Source: cyberforge/templates/dependencies.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: cyberforge-postgresql
+  labels:
+    helm.sh/chart: cyberforge-1.1.0
+    app.kubernetes.io/name: cyberforge
+    app.kubernetes.io/instance: cyberforge
+    app.kubernetes.io/version: "1.1.0"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: cyberforge
+    app.kubernetes.io/component: postgresql
+spec:
+  ports:
+    - port: 5432
+      targetPort: postgres
+      name: postgres
+  selector:
+    app.kubernetes.io/name: cyberforge
+    app.kubernetes.io/instance: cyberforge
+    app.kubernetes.io/component: postgresql
+---
+# Source: cyberforge/templates/dependencies.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: cyberforge-redis
+  labels:
+    helm.sh/chart: cyberforge-1.1.0
+    app.kubernetes.io/name: cyberforge
+    app.kubernetes.io/instance: cyberforge
+    app.kubernetes.io/version: "1.1.0"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: cyberforge
+    app.kubernetes.io/component: redis
+spec:
+  ports:
+    - port: 6379
+      targetPort: redis
+      name: redis
+  selector:
+    app.kubernetes.io/name: cyberforge
+    app.kubernetes.io/instance: cyberforge
+    app.kubernetes.io/component: redis
+---
+# Source: cyberforge/templates/frontend.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: cyberforge-frontend
+  labels:
+    helm.sh/chart: cyberforge-1.1.0
+    app.kubernetes.io/name: cyberforge
+    app.kubernetes.io/instance: cyberforge
+    app.kubernetes.io/version: "1.1.0"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: cyberforge
+    app.kubernetes.io/component: frontend
+spec:
+  type: ClusterIP
+  ports:
+    - port: 8080
+      targetPort: http
+      name: http
+  selector:
+    app.kubernetes.io/name: cyberforge
+    app.kubernetes.io/instance: cyberforge
+    app.kubernetes.io/component: frontend
+---
+# Source: cyberforge/templates/api.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cyberforge-api
+  labels:
+    helm.sh/chart: cyberforge-1.1.0
+    app.kubernetes.io/name: cyberforge
+    app.kubernetes.io/instance: cyberforge
+    app.kubernetes.io/version: "1.1.0"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: cyberforge
+    app.kubernetes.io/component: api
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: cyberforge
+      app.kubernetes.io/instance: cyberforge
+      app.kubernetes.io/component: api
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: cyberforge
+        app.kubernetes.io/instance: cyberforge
+        app.kubernetes.io/component: api
+      annotations:
+        # Roll the pods when configuration changes, so a values edit actually
+        # takes effect instead of waiting for an unrelated restart.
+        checksum/config: 2a833436f10ee5a3934f27cf76c31aaa09fe1cda55f60a5435d7fe9f96b14d18
+    spec:
+      serviceAccountName: cyberforge
+      securityContext:
+        fsGroup: 1000
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile:
+          type: RuntimeDefault
+
+      # Migrations run once per rollout, before any API container starts.
+      # Running them from the app's own startup would race across replicas.
+      initContainers:
+        - name: migrate
+          image: "ghcr.io/cyberforge/cyberforge:1.1.0"
+          imagePullPolicy: IfNotPresent
+          command: ['alembic', 'upgrade', 'head']
+          env:
+            - name: CYBERFORGE_ENV
+              value: "production"
+            - name: CYBERFORGE_LOG_LEVEL
+              value: "INFO"
+            - name: CYBERFORGE_LOG_FORMAT
+              value: "json"
+            - name: CYBERFORGE_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: cyberforge
+                  key: secret-key
+            - name: CYBERFORGE_CORS_ORIGINS
+              value: ""
+            
+            - name: POSTGRES_HOST
+              value: cyberforge-postgresql
+            - name: POSTGRES_PORT
+              value: "5432"
+            - name: POSTGRES_DB
+              value: "cyberforge"
+            - name: POSTGRES_USER
+              value: "cyberforge"
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: cyberforge
+                  key: postgres-password
+            - name: CYBERFORGE_REDIS_URL
+              value: redis://cyberforge-redis:6379/0
+            - name: CYBERFORGE_REDIS_OPTIONAL
+              value: "true"
+            
+            - name: CYBERFORGE_STORAGE_BACKEND
+              value: "filesystem"
+            - name: CYBERFORGE_STORAGE_LOCAL_PATH
+              value: /var/lib/cyberforge/storage
+            
+            - name: CYBERFORGE_DOCKER_ENABLED
+              value: "false"
+            
+            - name: CYBERFORGE_MFA_ENFORCE_FOR_ADMINS
+              value: "true"
+            - name: CYBERFORGE_MFA_REQUIRED_GLOBALLY
+              value: "false"
+            - name: CYBERFORGE_SSO_ENABLED
+              value: "false"
+            
+            - name: CYBERFORGE_JOBS_ENABLED
+              value: "true"
+            - name: CYBERFORGE_WEBHOOKS_ENABLED
+              value: "true"
+            - name: CYBERFORGE_IMAGE_SCANNING_ENABLED
+              value: "false"
+            - name: CYBERFORGE_IMAGE_SCAN_BLOCK_SEVERITY
+              value: ""
+            
+            - name: CYBERFORGE_QUOTA_MAX_LABS_PER_USER
+              value: "0"
+            - name: CYBERFORGE_QUOTA_MAX_RUNNING_LABS_PER_USER
+              value: "0"
+            - name: CYBERFORGE_QUOTA_MAX_MEMORY_MB_PER_USER
+              value: "0"
+            
+            - name: CYBERFORGE_TRACING_ENABLED
+              value: "false"
+            - name: CYBERFORGE_METRICS_ENABLED
+              value: "true"
+            - name: CYBERFORGE_DOCS_ENABLED
+              value: "false"
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+              - ALL
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+
+      containers:
+        - name: api
+          image: "ghcr.io/cyberforge/cyberforge:1.1.0"
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8000
+          env:
+            - name: CYBERFORGE_ENV
+              value: "production"
+            - name: CYBERFORGE_LOG_LEVEL
+              value: "INFO"
+            - name: CYBERFORGE_LOG_FORMAT
+              value: "json"
+            - name: CYBERFORGE_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: cyberforge
+                  key: secret-key
+            - name: CYBERFORGE_CORS_ORIGINS
+              value: ""
+            
+            - name: POSTGRES_HOST
+              value: cyberforge-postgresql
+            - name: POSTGRES_PORT
+              value: "5432"
+            - name: POSTGRES_DB
+              value: "cyberforge"
+            - name: POSTGRES_USER
+              value: "cyberforge"
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: cyberforge
+                  key: postgres-password
+            - name: CYBERFORGE_REDIS_URL
+              value: redis://cyberforge-redis:6379/0
+            - name: CYBERFORGE_REDIS_OPTIONAL
+              value: "true"
+            
+            - name: CYBERFORGE_STORAGE_BACKEND
+              value: "filesystem"
+            - name: CYBERFORGE_STORAGE_LOCAL_PATH
+              value: /var/lib/cyberforge/storage
+            
+            - name: CYBERFORGE_DOCKER_ENABLED
+              value: "false"
+            
+            - name: CYBERFORGE_MFA_ENFORCE_FOR_ADMINS
+              value: "true"
+            - name: CYBERFORGE_MFA_REQUIRED_GLOBALLY
+              value: "false"
+            - name: CYBERFORGE_SSO_ENABLED
+              value: "false"
+            
+            - name: CYBERFORGE_JOBS_ENABLED
+              value: "true"
+            - name: CYBERFORGE_WEBHOOKS_ENABLED
+              value: "true"
+            - name: CYBERFORGE_IMAGE_SCANNING_ENABLED
+              value: "false"
+            - name: CYBERFORGE_IMAGE_SCAN_BLOCK_SEVERITY
+              value: ""
+            
+            - name: CYBERFORGE_QUOTA_MAX_LABS_PER_USER
+              value: "0"
+            - name: CYBERFORGE_QUOTA_MAX_RUNNING_LABS_PER_USER
+              value: "0"
+            - name: CYBERFORGE_QUOTA_MAX_MEMORY_MB_PER_USER
+              value: "0"
+            
+            - name: CYBERFORGE_TRACING_ENABLED
+              value: "false"
+            - name: CYBERFORGE_METRICS_ENABLED
+              value: "true"
+            - name: CYBERFORGE_DOCS_ENABLED
+              value: "false"
+            - name: CYBERFORGE_JOBS_RUN_IN_API
+              value: "false"
+          # Liveness only proves the process is serving. Readiness checks the
+          # dependencies, so a pod with a broken database is taken out of the
+          # Service rather than restarted in a loop.
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 20
+            timeoutSeconds: 3
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 5
+          startupProbe:
+            httpGet:
+              path: /health/live
+              port: http
+            failureThreshold: 30
+            periodSeconds: 2
+          resources:
+            limits:
+              memory: 1Gi
+            requests:
+              cpu: 250m
+              memory: 384Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+              - ALL
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: storage
+              mountPath: /var/lib/cyberforge/storage
+
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: storage
+          persistentVolumeClaim:
+            claimName: cyberforge-storage
+---
+# Source: cyberforge/templates/dependencies.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cyberforge-redis
+  labels:
+    helm.sh/chart: cyberforge-1.1.0
+    app.kubernetes.io/name: cyberforge
+    app.kubernetes.io/instance: cyberforge
+    app.kubernetes.io/version: "1.1.0"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: cyberforge
+    app.kubernetes.io/component: redis
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: cyberforge
+      app.kubernetes.io/instance: cyberforge
+      app.kubernetes.io/component: redis
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: cyberforge
+        app.kubernetes.io/instance: cyberforge
+        app.kubernetes.io/component: redis
+    spec:
+      securityContext:
+        fsGroup: 1000
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: redis
+          image: redis:7-alpine
+          # No persistence: Redis holds cache and rate-limit counters only, and
+          # losing them costs a cold cache, not data (ADR-0010).
+          args:
+            - redis-server
+            - --save
+            - ''
+            - --appendonly
+            - 'no'
+            - --maxmemory
+            - 128mb
+            - --maxmemory-policy
+            - allkeys-lru
+          ports:
+            - name: redis
+              containerPort: 6379
+          resources:
+            limits:
+              memory: 192Mi
+            requests:
+              cpu: 50m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+              - ALL
+            readOnlyRootFilesystem: true
+---
+# Source: cyberforge/templates/frontend.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cyberforge-frontend
+  labels:
+    helm.sh/chart: cyberforge-1.1.0
+    app.kubernetes.io/name: cyberforge
+    app.kubernetes.io/instance: cyberforge
+    app.kubernetes.io/version: "1.1.0"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: cyberforge
+    app.kubernetes.io/component: frontend
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: cyberforge
+      app.kubernetes.io/instance: cyberforge
+      app.kubernetes.io/component: frontend
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: cyberforge
+        app.kubernetes.io/instance: cyberforge
+        app.kubernetes.io/component: frontend
+    spec:
+      securityContext:
+        fsGroup: 1000
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: frontend
+          image: "ghcr.io/cyberforge/cyberforge-frontend:1.1.0"
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            # nginx proxies /api to the API Service, so the SPA needs no
+            # build-time API URL and the same image works in every environment.
+            - name: API_UPSTREAM
+              value: http://cyberforge-api:8000
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          resources:
+            limits:
+              memory: 192Mi
+            requests:
+              cpu: 50m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+              - ALL
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            # nginx writes its pid and temp bodies; the root filesystem is
+            # read-only, so these need real mounts.
+            - name: nginx-cache
+              mountPath: /var/cache/nginx
+            - name: nginx-run
+              mountPath: /var/run
+      volumes:
+        - name: nginx-cache
+          emptyDir: {}
+        - name: nginx-run
+          emptyDir: {}
+---
+# Source: cyberforge/templates/worker.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cyberforge-worker
+  labels:
+    helm.sh/chart: cyberforge-1.1.0
+    app.kubernetes.io/name: cyberforge
+    app.kubernetes.io/instance: cyberforge
+    app.kubernetes.io/version: "1.1.0"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: cyberforge
+    app.kubernetes.io/component: worker
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: cyberforge
+      app.kubernetes.io/instance: cyberforge
+      app.kubernetes.io/component: worker
+  # Recreate rather than RollingUpdate: two generations of workers claiming
+  # from the same queue is safe (claims are atomic and leases expire), but a
+  # clean handover keeps job logs attributable to one worker version.
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: cyberforge
+        app.kubernetes.io/instance: cyberforge
+        app.kubernetes.io/component: worker
+    spec:
+      serviceAccountName: cyberforge
+      securityContext:
+        fsGroup: 1000
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      # A job holding a lease should be allowed to finish; the lease is 300s by
+      # default, so this gives the worker room to drain rather than being killed
+      # mid-flight and leaving work to be reclaimed.
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: worker
+          image: "ghcr.io/cyberforge/cyberforge:1.1.0"
+          imagePullPolicy: IfNotPresent
+          command: ['python', '-m', 'app.cli', 'worker']
+          env:
+            - name: CYBERFORGE_ENV
+              value: "production"
+            - name: CYBERFORGE_LOG_LEVEL
+              value: "INFO"
+            - name: CYBERFORGE_LOG_FORMAT
+              value: "json"
+            - name: CYBERFORGE_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: cyberforge
+                  key: secret-key
+            - name: CYBERFORGE_CORS_ORIGINS
+              value: ""
+            
+            - name: POSTGRES_HOST
+              value: cyberforge-postgresql
+            - name: POSTGRES_PORT
+              value: "5432"
+            - name: POSTGRES_DB
+              value: "cyberforge"
+            - name: POSTGRES_USER
+              value: "cyberforge"
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: cyberforge
+                  key: postgres-password
+            - name: CYBERFORGE_REDIS_URL
+              value: redis://cyberforge-redis:6379/0
+            - name: CYBERFORGE_REDIS_OPTIONAL
+              value: "true"
+            
+            - name: CYBERFORGE_STORAGE_BACKEND
+              value: "filesystem"
+            - name: CYBERFORGE_STORAGE_LOCAL_PATH
+              value: /var/lib/cyberforge/storage
+            
+            - name: CYBERFORGE_DOCKER_ENABLED
+              value: "false"
+            
+            - name: CYBERFORGE_MFA_ENFORCE_FOR_ADMINS
+              value: "true"
+            - name: CYBERFORGE_MFA_REQUIRED_GLOBALLY
+              value: "false"
+            - name: CYBERFORGE_SSO_ENABLED
+              value: "false"
+            
+            - name: CYBERFORGE_JOBS_ENABLED
+              value: "true"
+            - name: CYBERFORGE_WEBHOOKS_ENABLED
+              value: "true"
+            - name: CYBERFORGE_IMAGE_SCANNING_ENABLED
+              value: "false"
+            - name: CYBERFORGE_IMAGE_SCAN_BLOCK_SEVERITY
+              value: ""
+            
+            - name: CYBERFORGE_QUOTA_MAX_LABS_PER_USER
+              value: "0"
+            - name: CYBERFORGE_QUOTA_MAX_RUNNING_LABS_PER_USER
+              value: "0"
+            - name: CYBERFORGE_QUOTA_MAX_MEMORY_MB_PER_USER
+              value: "0"
+            
+            - name: CYBERFORGE_TRACING_ENABLED
+              value: "false"
+            - name: CYBERFORGE_METRICS_ENABLED
+              value: "true"
+            - name: CYBERFORGE_DOCS_ENABLED
+              value: "false"
+            # The API's init container owns migrations; a worker that also
+            # migrated would race it on a cold start.
+            - name: CYBERFORGE_BOOTSTRAP_ENABLED
+              value: "false"
+            - name: CYBERFORGE_JOBS_RUN_IN_API
+              value: "false"
+          resources:
+            limits:
+              memory: 768Mi
+            requests:
+              cpu: 100m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+              - ALL
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: storage
+              mountPath: /var/lib/cyberforge/storage
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: storage
+          persistentVolumeClaim:
+            claimName: cyberforge-storage
+---
+# Source: cyberforge/templates/dependencies.yaml
+# Single-pod PostgreSQL: fine for evaluation and small installs, but there is
+# no replication and no backup here. Use a managed database (postgresql.enabled
+# = false) for anything you would be unhappy to lose.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: cyberforge-postgresql
+  labels:
+    helm.sh/chart: cyberforge-1.1.0
+    app.kubernetes.io/name: cyberforge
+    app.kubernetes.io/instance: cyberforge
+    app.kubernetes.io/version: "1.1.0"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: cyberforge
+    app.kubernetes.io/component: postgresql
+spec:
+  serviceName: cyberforge-postgresql
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: cyberforge
+      app.kubernetes.io/instance: cyberforge
+      app.kubernetes.io/component: postgresql
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: cyberforge
+        app.kubernetes.io/instance: cyberforge
+        app.kubernetes.io/component: postgresql
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        fsGroup: 999
+      containers:
+        - name: postgresql
+          image: postgres:16-alpine
+          ports:
+            - name: postgres
+              containerPort: 5432
+          env:
+            - name: POSTGRES_DB
+              value: "cyberforge"
+            - name: POSTGRES_USER
+              value: "cyberforge"
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: cyberforge
+                  key: postgres-password
+            # The image refuses to initialise into a non-empty mount point;
+            # a subdirectory avoids that with `lost+found` on some volumes.
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          readinessProbe:
+            exec:
+              command: ['pg_isready', '-U', 'cyberforge']
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            exec:
+              command: ['pg_isready', '-U', 'cyberforge']
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          resources:
+            limits:
+              memory: 1Gi
+            requests:
+              cpu: 250m
+              memory: 256Mi
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ['ReadWriteOnce']
+        resources:
+          requests:
+            storage: 20Gi
+---
+# Source: cyberforge/templates/frontend.yaml
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: cyberforge
+  labels:
+    helm.sh/chart: cyberforge-1.1.0
+    app.kubernetes.io/name: cyberforge
+    app.kubernetes.io/instance: cyberforge
+    app.kubernetes.io/version: "1.1.0"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: cyberforge
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: 200m
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - cyberforge.example.com
+      secretName: cyberforge-tls
+  rules:
+    - host: cyberforge.example.com
+      http:
+        paths:
+          # The API path is listed first: ingress controllers match the longest
+          # prefix, but making the ordering explicit avoids depending on that.
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: cyberforge-api
+                port:
+                  number: 8000
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: cyberforge-frontend
+                port:
+                  number: 8080

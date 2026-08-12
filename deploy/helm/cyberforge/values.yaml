@@ -1,0 +1,233 @@
+# =============================================================================
+# CyberForge Helm values
+#
+# Minimum viable install:
+#
+#   helm install cyberforge ./deploy/helm/cyberforge \
+#     --set secretKey=$(openssl rand -hex 32) \
+#     --set postgresql.password=$(openssl rand -hex 16)
+#
+# =============================================================================
+
+nameOverride: ""
+fullnameOverride: ""
+
+image:
+  registry: ghcr.io
+  repository: cyberforge/cyberforge
+  # Pinned by default: `latest` makes a rollback ambiguous and a redeploy
+  # non-reproducible.
+  tag: "1.1.0"
+  pullPolicy: IfNotPresent
+  pullSecrets: []
+
+frontendImage:
+  repository: cyberforge/cyberforge-frontend
+  tag: "1.1.0"
+
+# --- required ----------------------------------------------------------------
+# Signing key for JWTs and the derivation root for at-rest encryption of TOTP
+# and OIDC secrets. Rotating it invalidates existing sessions AND makes stored
+# encrypted secrets unreadable — see docs/SECURITY.md before changing it.
+secretKey: ""
+
+# Reference an existing Secret instead of putting secretKey in values.
+existingSecret: ""
+existingSecretKeyRef: secret-key
+
+# --- API ---------------------------------------------------------------------
+api:
+  replicaCount: 2
+  # Set false when running a dedicated worker deployment. With more than one
+  # API replica this should be false: every replica would otherwise poll the
+  # queue, which works (claims are atomic) but wastes database round-trips.
+  runWorkerInProcess: false
+
+  resources:
+    requests:
+      cpu: 250m
+      memory: 384Mi
+    limits:
+      memory: 1Gi
+
+  # Deliberately no CPU limit: CFS throttling on a latency-sensitive API
+  # produces tail latency that looks like a bug. Memory is limited because an
+  # unbounded leak is worse than a restart.
+
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+  autoscaling:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 70
+
+worker:
+  enabled: true
+  replicaCount: 1
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 768Mi
+
+frontend:
+  enabled: true
+  replicaCount: 2
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 192Mi
+
+# --- lab orchestration -------------------------------------------------------
+# Off by default. Mounting the host's Docker socket into a pod grants
+# root-equivalent access to that node (docs/SECURITY.md); doing it silently
+# would be indefensible, so it must be turned on deliberately.
+labOrchestration:
+  enabled: false
+  # "socket" mounts /var/run/docker.sock from the node (single-node clusters
+  # only). "tcp" points at an external Docker or Podman endpoint.
+  mode: socket
+  dockerHost: ""
+  hostPath: /var/run/docker.sock
+
+# --- database ----------------------------------------------------------------
+postgresql:
+  # Set false and fill `external` to use a managed database, which is the right
+  # choice for anything beyond evaluation — this chart's built-in PostgreSQL is
+  # a single pod with no replication or backup.
+  enabled: true
+  image: postgres:16-alpine
+  database: cyberforge
+  username: cyberforge
+  password: ""
+  existingSecret: ""
+  persistence:
+    enabled: true
+    size: 20Gi
+    storageClass: ""
+  resources:
+    requests:
+      cpu: 250m
+      memory: 256Mi
+    limits:
+      memory: 1Gi
+
+external:
+  # Used when postgresql.enabled is false.
+  host: ""
+  port: 5432
+  database: cyberforge
+  username: cyberforge
+  existingSecret: ""
+
+# --- optional dependencies ---------------------------------------------------
+# Both degrade gracefully: Redis falls back to an in-process cache, object
+# storage falls back to a filesystem path (ADR-0010).
+redis:
+  enabled: true
+  image: redis:7-alpine
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 192Mi
+
+storage:
+  # "filesystem" uses a PVC; "s3" uses an external bucket.
+  backend: filesystem
+  persistence:
+    size: 20Gi
+    storageClass: ""
+  s3:
+    endpoint: ""
+    bucket: cyberforge
+    secure: true
+    existingSecret: ""
+
+# --- ingress -----------------------------------------------------------------
+ingress:
+  enabled: false
+  className: nginx
+  host: cyberforge.example.com
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: 200m
+  tls:
+    enabled: true
+    secretName: cyberforge-tls
+
+service:
+  type: ClusterIP
+  apiPort: 8000
+  frontendPort: 8080
+
+# --- application configuration ----------------------------------------------
+config:
+  env: production
+  logLevel: INFO
+  logFormat: json
+  corsOrigins: ""
+
+  mfaEnforceForAdmins: true
+  mfaRequiredGlobally: false
+
+  ssoEnabled: false
+  ssoRedirectBaseUrl: ""
+
+  jobsEnabled: true
+  webhooksEnabled: true
+
+  imageScanningEnabled: false
+  imageScanBlockSeverity: ""
+
+  quotaMaxLabsPerUser: 0
+  quotaMaxRunningLabsPerUser: 0
+  quotaMaxMemoryMbPerUser: 0
+
+  tracingEnabled: false
+  otlpEndpoint: ""
+
+  metricsEnabled: true
+  docsEnabled: false
+
+# --- security context --------------------------------------------------------
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  fsGroup: 1000
+  seccompProfile:
+    type: RuntimeDefault
+
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+# Denies everything except what CyberForge needs. Off by default because a
+# cluster without a CNI that enforces NetworkPolicy would silently ignore it,
+# giving false assurance.
+networkPolicy:
+  enabled: false
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+
+# Prometheus Operator integration. Requires the ServiceMonitor CRD.
+serviceMonitor:
+  enabled: false
+  interval: 30s
+  labels: {}

@@ -1,0 +1,28 @@
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    type: prometheus
+    access: proxy
+    uid: cyberforge-prometheus
+    url: http://prometheus:9090
+    isDefault: true
+    editable: false
+    jsonData:
+      timeInterval: 15s
+      httpMethod: POST
+
+  - name: Loki
+    type: loki
+    access: proxy
+    uid: cyberforge-loki
+    url: http://loki:3100
+    editable: false
+    jsonData:
+      maxLines: 1000
+      # Lets a log line's request_id jump straight to the matching metrics view.
+      derivedFields:
+        - datasourceUid: cyberforge-prometheus
+          matcherRegex: '"request_id":\s*"([a-f0-9]+)"'
+          name: RequestID
+          url: '$${__value.raw}'

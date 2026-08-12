@@ -1,0 +1,61 @@
+# Loki — single-binary, filesystem-backed.
+#
+# Sized for one workstation: no clustering, no object storage, short retention.
+# This is deliberately the simplest configuration that works, because an
+# elaborate one would cost memory that should go to labs.
+
+auth_enabled: false
+
+server:
+  http_listen_port: 3100
+  grpc_listen_port: 9096
+  log_level: warn
+
+common:
+  instance_addr: 127.0.0.1
+  path_prefix: /loki
+  storage:
+    filesystem:
+      chunks_directory: /loki/chunks
+      rules_directory: /loki/rules
+  replication_factor: 1
+  ring:
+    kvstore:
+      store: inmemory
+
+schema_config:
+  configs:
+    - from: 2024-01-01
+      store: tsdb
+      object_store: filesystem
+      schema: v13
+      index:
+        prefix: index_
+        period: 24h
+
+limits_config:
+  # Docker timestamps can drift; a generous window avoids dropping lines.
+  reject_old_samples: true
+  reject_old_samples_max_age: 168h
+  max_query_lookback: 168h
+  ingestion_rate_mb: 8
+  ingestion_burst_size_mb: 16
+  max_streams_per_user: 5000
+  allow_structured_metadata: true
+  volume_enabled: true
+
+compactor:
+  working_directory: /loki/compactor
+  compaction_interval: 10m
+  retention_enabled: true
+  retention_delete_delay: 2h
+  delete_request_store: filesystem
+
+table_manager:
+  retention_deletes_enabled: true
+  # Seven days: long enough to investigate an incident from the weekend,
+  # short enough that the volume stays small.
+  retention_period: 168h
+
+analytics:
+  reporting_enabled: false

@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="theme-color" content="#0b0f17" />
+    <meta
+      name="description"
+      content="CyberForge — a local-first cybersecurity laboratory platform."
+    />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <title>CyberForge</title>
+    <script>
+      // Applied before first paint so a light-theme user never sees a dark
+      // flash. Kept inline and tiny for exactly that reason.
+      (function () {
+        try {
+          var stored = localStorage.getItem('cyberforge.theme');
+          var theme =
+            stored === 'light' || stored === 'dark'
+              ? stored
+              : window.matchMedia('(prefers-color-scheme: light)').matches
+                ? 'light'
+                : 'dark';
+          document.documentElement.setAttribute('data-theme', theme);
+        } catch (e) {
+          /* private mode / storage disabled — the dark default stands */
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <noscript>
+      <div style="padding: 2rem; font-family: system-ui; color: #e2e8f0; background: #0b0f17">
+        <h1>JavaScript is required</h1>
+        <p>
+          CyberForge is a single-page application. Enable JavaScript to use it, or drive the
+          platform directly through its REST API at <code>/api/v1</code>.
+        </p>
+      </div>
+    </noscript>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

@@ -1,0 +1,76 @@
+# Promtail — ships Docker container logs to Loki.
+#
+# Uses Docker service discovery rather than static file paths, so containers
+# started by CyberForge itself (lab containers) are picked up automatically.
+
+server:
+  http_listen_port: 9080
+  grpc_listen_port: 0
+  log_level: warn
+
+positions:
+  filename: /tmp/positions.yaml
+
+clients:
+  - url: http://loki:3100/loki/api/v1/push
+    # Batching keeps the write rate low; a laptop does not need sub-second
+    # log latency.
+    batchwait: 2s
+    batchsize: 1048576
+
+scrape_configs:
+  - job_name: docker
+    docker_sd_configs:
+      - host: unix:///var/run/docker.sock
+        refresh_interval: 15s
+
+    relabel_configs:
+      # Container name, minus Docker's leading slash.
+      - source_labels: ['__meta_docker_container_name']
+        regex: '/(.*)'
+        target_label: container
+
+      - source_labels: ['__meta_docker_container_log_stream']
+        target_label: stream
+
+      - source_labels: ['__meta_docker_container_label_com_docker_compose_service']
+        target_label: service
+
+      # CyberForge stamps its own objects with these, so lab container logs can
+      # be filtered by lab without knowing container names.
+      - source_labels: ['__meta_docker_container_label_io_cyberforge_lab_slug']
+        target_label: lab
+
+      - source_labels: ['__meta_docker_container_label_io_cyberforge_component']
+        target_label: component
+
+      - source_labels: ['__meta_docker_container_label_io_cyberforge_managed']
+        target_label: cyberforge_managed
+
+    pipeline_stages:
+      # The backend logs one JSON object per line in production
+      # (CYBERFORGE_LOG_FORMAT=json), so level and event become queryable
+      # labels rather than substrings.
+      - match:
+          selector: '{service="backend"}'
+          stages:
+            - json:
+                expressions:
+                  level: level
+                  event: event
+                  request_id: request_id
+                  logger: logger
+            - labels:
+                level:
+                logger:
+            - timestamp:
+                source: timestamp
+                format: RFC3339Nano
+                action_on_failure: skip
+
+      # Everything else is plain text; keep it as-is.
+      - match:
+          selector: '{service!="backend"}'
+          stages:
+            - output:
+                source: output
