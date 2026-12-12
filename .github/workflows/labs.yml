@@ -87,9 +87,9 @@ jobs:
           }
           case "$MACHINE" in
             web-basic)
-              docker run -d --name t --cap-drop ALL --security-opt no-new-privileges --memory 128m --pids-limit 256 \
+              docker run -d --name labtest --cap-drop ALL --security-opt no-new-privileges --memory 128m --pids-limit 256 \
                 -p 127.0.0.1:18000:8000 -e LAB_FLAG="$FLAG" "$IMG"
-              wait_healthy t
+              wait_healthy labtest
               curl -fsS http://127.0.0.1:18000/ | grep -q "Acme Staff Portal"
               # Wrong password: refused.
               test "$(curl -s -o /dev/null -w '%{http_code}' -d 'username=admin&password=nope' http://127.0.0.1:18000/login)" = 401
@@ -98,30 +98,30 @@ jobs:
               curl -s -b jar http://127.0.0.1:18000/admin | grep -qF "$FLAG"
               ;;
             privesc-suid)
-              docker run -d --name t --cap-drop ALL --memory 64m --pids-limit 256 -u student "$IMG"
-              printf '%s\n' "$FLAG" > flag.txt && docker cp flag.txt t:/root/flag.txt
+              docker run -d --name labtest --cap-drop ALL --memory 64m --pids-limit 256 -u student "$IMG"
+              printf '%s\n' "$FLAG" > flag.txt && docker cp flag.txt labtest:/root/flag.txt
               # Plain student can't read it ...
-              if docker exec t cat /root/flag.txt; then echo "student could read the flag"; exit 1; fi
+              if docker exec labtest cat /root/flag.txt; then echo "student could read the flag"; exit 1; fi
               # ... but the SUID find can.
-              docker exec t sh -c 'find /etc/hostname -exec cat /root/flag.txt \;' | grep -qF "$FLAG"
+              docker exec labtest sh -c 'find /etc/hostname -exec cat /root/flag.txt \;' | grep -qF "$FLAG"
               ;;
             ad-samba)
               docker network create --internal labnet
-              docker run -d --name t --hostname dc --network labnet --cap-drop ALL \
+              docker run -d --name labtest --hostname dc --network labnet --cap-drop ALL \
                 --cap-add NET_BIND_SERVICE --cap-add CHOWN --cap-add SETUID --cap-add SETGID --cap-add DAC_OVERRIDE --cap-add FOWNER --cap-add KILL \
                 --security-opt no-new-privileges --memory 512m --pids-limit 256 -e LAB_FLAG_FILE=/run/flag.txt "$IMG"
-              printf '%s\n' "$FLAG" > flag.txt && docker cp flag.txt t:/run/flag.txt
-              wait_healthy t
-              docker exec t samba-tool user list | grep -q jdoe
-              docker exec t smbclient -N -L 127.0.0.1 | grep -q public
-              docker exec t sh -c 'sleep 3; smbclient -N //127.0.0.1/public -c "get .flag /tmp/f"; cat /tmp/f' | grep -qF "$FLAG"
+              printf '%s\n' "$FLAG" > flag.txt && docker cp flag.txt labtest:/run/flag.txt
+              wait_healthy labtest
+              docker exec labtest samba-tool user list | grep -q jdoe
+              docker exec labtest smbclient -N -L 127.0.0.1 | grep -q public
+              docker exec labtest sh -c 'sleep 3; smbclient -N //127.0.0.1/public -c "get .flag /tmp/f"; cat /tmp/f' | grep -qF "$FLAG"
               ;;
             player-kali)
-              docker run -d --name t --cap-drop ALL --cap-add NET_RAW --security-opt no-new-privileges --memory 512m --pids-limit 256 "$IMG"
-              docker exec t sh -c 'nmap --version && sqlmap --version && smbclient --version && hydra -h | head -1 && ldapsearch -VV 2>&1 | head -1' 
+              docker run -d --name labtest --cap-drop ALL --cap-add NET_RAW --security-opt no-new-privileges --memory 512m --pids-limit 256 "$IMG"
+              docker exec labtest sh -c 'nmap --version && sqlmap --version && smbclient --version && hydra -h | head -1 && ldapsearch -VV 2>&1 | head -1' 
               ;;
           esac
-          docker rm -f t >/dev/null
+          docker rm -f labtest >/dev/null
           echo "$MACHINE: smoke test passed"
 
   catalog:
