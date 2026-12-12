@@ -42,6 +42,10 @@ the integration.
 | --- | --- | --- |
 | `fix/public-clone` | `.gitignore`: runtime rules anchored (`/data/`, `/storage/`, `apps/backend/data/`, `apps/backend/storage/`); `apps/backend/app/services/storage/` added | A fresh clone was missing a package the backend imports. Checked: 747 internal imports resolve in a fresh clone of the branch; `main` was missing `app.services.storage.service` |
 | `pragmo-integration` | `AGENTS.md` and this file | Rules for agents and contributors, and what Pragmo depends on |
+| `pragmo-integration` | `labs/`: four machines, three lab specs, `labs/tools/build_catalog.py`; `.github/workflows/labs.yml` | Lab machines built for amd64 and arm64, pushed to ghcr.io, smoke-tested with Pragmo's isolation, published as a catalog pinned by digest |
+| `pragmo-integration` | `docker-compose.yml`, `.env.example`: published ports on `${BIND_ADDRESS:-127.0.0.1}`; `CYBERFORGE_TERMINAL_ENABLED` and `CYBERFORGE_EXPOSURE_ENABLED` passed through | The stack no longer listens on every interface; the terminal can be turned on through Compose |
+| `pragmo-integration` | `labs/machines/player-kali` | The attacker box carries its tools; labs are offline |
+| `pragmo-integration` | `docs/ROADMAP.md` | Brought up to date; the link to a working note that isn't in the repository is gone |
 
 ## Must stay stable
 
@@ -51,10 +55,6 @@ the integration.
 
 ## Still to do here (for Pragmo's labs)
 
-- Bind published ports to 127.0.0.1 by default; pass the terminal and exposure settings through Compose.
-- Pin catalog images by digest and choose multi-arch targets (or build small ones for both architectures).
-- Give the Kali player its tools in the image, not through `apt install` in an offline lab.
 - Real success checks per objective, and flags placed per learner (the Challenge model already supports this).
-- Fix the CyberDocs spec mismatch (`networks` vs `networks_spec`).
-- Publish the catalog as versioned data in releases; add CI that runs `docker compose up`.
-- Bring `docs/ROADMAP.md` up to date.
+- Add CI that runs `docker compose up`.
+- The platform's own catalog (`apps/backend`) still names images by tag; move it to the pinned `labs/` catalog.

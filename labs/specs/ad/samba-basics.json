@@ -17,11 +17,12 @@
     },
     {
       "name": "player",
-      "image": "@build:ad-samba",
-      "entrypoint": "sleep",
-      "command": ["infinity"],
+      "image": "@build:player-kali",
+      "user": "learner",
+      "shell": "/bin/bash",
       "is_entrypoint": true,
-      "memory_limit_mb": 128,
+      "capabilities": { "add": ["NET_RAW"], "drop": ["ALL"] },
+      "memory_limit_mb": 384,
       "cpu_limit": 0.5
     }
   ],

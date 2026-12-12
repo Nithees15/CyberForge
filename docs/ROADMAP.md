@@ -132,7 +132,7 @@ Stated so nobody builds toward them by accident.
 | **Multi-tenancy** | Single-operator by design. RBAC separates roles, not tenants. Retrofitting tenancy touches every query |
 | **Kubernetes orchestration** | The target is one workstation. K8s solves a problem this does not have |
 | **A plugin sandbox** | Meaningful isolation means a subprocess or WASM boundary and a serialised API. That is a different architecture. v1 states plainly that plugins are trusted |
-| **Built-in lab content library** | CyberForge is the platform. Content is a separate concern, and plugins are the right delivery mechanism |
+| **A large built-in content library in the platform** | Content stays separate from the platform: the lab machines and their catalog live in `labs/`, versioned and published on their own (see "The lab catalog" below), and plugins can add more |
 | **Windows-container labs** | Docker's Windows-container support is a different execution model and would fragment the lab format |
 | **Telemetry** | Never. Nothing is sent anywhere |
 
@@ -140,8 +140,7 @@ Stated so nobody builds toward them by accident.
 
 ## Known limitations in v1
 
-Carried from [OVERNIGHT_PROGRESS.md](OVERNIGHT_PROGRESS.md) so they are visible
-here too:
+Known gaps, kept here so they are visible:
 
 | Limitation | Impact | Addressed in |
 | ---------- | ------ | ------------ |
@@ -149,10 +148,25 @@ here too:
 | Disabling a plugin cannot unmount its routes | Endpoints live until restart; reported honestly | Needs an upstream ASGI capability |
 | Firewall rules on routed networks are advisory | Only `internal` isolation is enforced | v1.1 |
 | In-memory rate limiting is per-process | Run Redis for multi-worker | Documented |
-| No interactive shell | Non-interactive `exec` only | v1.1 |
+| Interactive terminals are off by default | Turn on `CYBERFORGE_TERMINAL_ENABLED` (and exec) in `.env`; Compose now passes it through | Done (opt-in) |
 | Auto-sleep is not enforced | The setting is stored but inert | v1.1 |
 | Lab services are read-only in the UI | Editing needs the API | v1.1 |
 | API-key authentication is not wired up | Keys can be created but not used to authenticate | v1.2 |
+
+---
+
+## The lab catalog (for Pragmo and CyberForge)
+
+Started December 2026, with Pragmo's Cybersecurity section as the first consumer
+(`docs/PRAGMO-INTEGRATION.md`).
+
+- **Done:** `labs/machines` (web-basic, privesc-suid, ad-samba, player-kali), `labs/specs` in the schema
+  Pragmo runs, and the `labs` workflow, which builds every machine for amd64 and arm64, pushes it to
+  ghcr.io, smoke-tests it with Pragmo's isolation and publishes `catalog.json` with digests (attached to
+  `labs-v*` releases).
+- **Done:** every port the stack publishes binds to `127.0.0.1` by default (`BIND_ADDRESS`).
+- **Next:** the 50–70 machines the courses need, built with the courses that use them; real success
+  checks per objective in the platform's own catalog; CI that runs `docker compose up`.
 
 ---
 

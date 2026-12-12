@@ -25,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        machine: [web-basic, privesc-suid, ad-samba]
+        machine: [web-basic, privesc-suid, ad-samba, player-kali]
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-qemu-action@v3
@@ -62,7 +62,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        machine: [web-basic, privesc-suid, ad-samba]
+        machine: [web-basic, privesc-suid, ad-samba, player-kali]
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -115,6 +115,10 @@ jobs:
               docker exec t samba-tool user list | grep -q jdoe
               docker exec t smbclient -N -L 127.0.0.1 | grep -q public
               docker exec t sh -c 'sleep 3; smbclient -N //127.0.0.1/public -c "get .flag /tmp/f"; cat /tmp/f' | grep -qF "$FLAG"
+              ;;
+            player-kali)
+              docker run -d --name t --cap-drop ALL --cap-add NET_RAW --security-opt no-new-privileges --memory 512m --pids-limit 256 "$IMG"
+              docker exec t sh -c 'nmap --version && sqlmap --version && smbclient --version && hydra -h | head -1 && ldapsearch -VV 2>&1 | head -1' 
               ;;
           esac
           docker rm -f t >/dev/null
