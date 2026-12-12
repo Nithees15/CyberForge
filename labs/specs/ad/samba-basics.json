@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "title": "Active Directory basics: LAB.PRAGMO.TEST",
+  "description": "A small Windows-style domain run by Samba. Enumerate its users, groups and shares.",
+  "difficulty": "intermediate",
+  "tags": ["active-directory", "enumeration"],
+  "networks_spec": [{ "name": "labnet", "internal": true }],
+  "services": [
+    {
+      "name": "dc",
+      "image": "@build:ad-samba",
+      "capabilities": { "add": ["NET_BIND_SERVICE", "CHOWN", "SETUID", "SETGID", "DAC_OVERRIDE", "FOWNER", "KILL"], "drop": ["ALL"] },
+      "environment": { "LAB_FLAG_FILE": "/run/flag.txt" },
+      "healthcheck": { "test": ["CMD", "smbclient", "-N", "-L", "127.0.0.1"], "interval_seconds": 5, "retries": 30, "start_period_seconds": 20 },
+      "memory_limit_mb": 512,
+      "cpu_limit": 1
+    },
+    {
+      "name": "player",
+      "image": "@build:ad-samba",
+      "entrypoint": "sleep",
+      "command": ["infinity"],
+      "is_entrypoint": true,
+      "memory_limit_mb": 128,
+      "cpu_limit": 0.5
+    }
+  ],
+  "flags": [{ "name": "share", "service": "dc", "file": "/run/flag.txt" }],
+  "flag_secret": "cf-ad-samba-basics-5c1f9e7a3d2b",
+  "max_minutes": 120
+}

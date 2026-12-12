@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "title": "A SUID binary to root",
+  "description": "You are signed in as student. Find what runs with more rights than it should, and read /root/flag.txt.",
+  "difficulty": "basic",
+  "tags": ["linux", "privilege-escalation"],
+  "networks_spec": [{ "name": "labnet", "internal": true }],
+  "services": [
+    {
+      "name": "box",
+      "image": "@build:privesc-suid",
+      "user": "student",
+      "is_entrypoint": true,
+      "setuid": true,
+      "shell": "/bin/bash",
+      "memory_limit_mb": 64,
+      "cpu_limit": 0.25
+    }
+  ],
+  "flags": [{ "name": "root", "service": "box", "file": "/root/flag.txt" }],
+  "flag_secret": "cf-linux-suid-find-2b8e6d4a9c0f",
+  "max_minutes": 60
+}

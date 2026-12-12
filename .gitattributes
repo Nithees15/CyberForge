@@ -1,0 +1,2 @@
+labs/**/*.sh text eol=lf
+labs/**/Dockerfile text eol=lf

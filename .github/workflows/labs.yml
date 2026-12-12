@@ -1,0 +1,149 @@
+# Lab machines for Pragmo and CyberForge (labs/). Builds each machine for amd64 and arm64,
+# pushes it to GitHub's container registry (free for this public repository), smoke-tests it with
+# the same isolation Pragmo uses, and publishes the lab catalog (labs/tools/build_catalog.py) with
+# every image pinned by digest. A tag labs-v* also attaches the catalog to a GitHub release.
+name: labs
+
+on:
+  push:
+    branches: [pragmo-integration, main]
+    paths: ["labs/**", ".github/workflows/labs.yml"]
+    tags: ["labs-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  packages: write
+
+concurrency:
+  group: labs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [web-basic, privesc-suid, ad-samba]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Image name
+        id: name
+        run: echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/cyberforge-lab-${{ matrix.machine }}" >> "$GITHUB_OUTPUT"
+      - name: Build and push (amd64, arm64)
+        id: push
+        uses: docker/build-push-action@v6
+        with:
+          context: labs/machines/${{ matrix.machine }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          provenance: false
+          tags: ${{ steps.name.outputs.image }}:${{ github.sha }}
+      - name: Record the digest
+        run: |
+          mkdir -p digests
+          echo "${{ steps.name.outputs.image }}@${{ steps.push.outputs.digest }}" > "digests/${{ matrix.machine }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: digest-${{ matrix.machine }}
+          path: digests/${{ matrix.machine }}
+
+  smoke:
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [web-basic, privesc-suid, ad-samba]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: digest-${{ matrix.machine }}
+          path: digests
+      - name: Smoke test with Pragmo's isolation
+        env:
+          MACHINE: ${{ matrix.machine }}
+        run: |
+          set -eu
+          IMG="$(cat digests/$MACHINE)"
+          docker pull -q "$IMG"
+          FLAG="PRAGMO{0123456789abcdef01234567}"
+          wait_healthy() {
+            for i in $(seq 1 90); do
+              s="$(docker inspect --format '{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{end}}' "$1")"
+              [ "$s" = "running|healthy" ] && return 0
+              case "$s" in exited*|*unhealthy) docker logs "$1"; return 1 ;; esac
+              sleep 2
+            done
+            docker logs "$1"; return 1
+          }
+          case "$MACHINE" in
+            web-basic)
+              docker run -d --name t --cap-drop ALL --security-opt no-new-privileges --memory 128m --pids-limit 256 \
+                -p 127.0.0.1:18000:8000 -e LAB_FLAG="$FLAG" "$IMG"
+              wait_healthy t
+              curl -fsS http://127.0.0.1:18000/ | grep -q "Acme Staff Portal"
+              # Wrong password: refused.
+              test "$(curl -s -o /dev/null -w '%{http_code}' -d 'username=admin&password=nope' http://127.0.0.1:18000/login)" = 401
+              # The injection logs in as admin, and the admin page shows the flag.
+              curl -s -c jar -o /dev/null -d "username=admin' --&password=x" http://127.0.0.1:18000/login
+              curl -s -b jar http://127.0.0.1:18000/admin | grep -qF "$FLAG"
+              ;;
+            privesc-suid)
+              docker run -d --name t --cap-drop ALL --memory 64m --pids-limit 256 -u student "$IMG"
+              printf '%s\n' "$FLAG" > flag.txt && docker cp flag.txt t:/root/flag.txt
+              # Plain student can't read it ...
+              if docker exec t cat /root/flag.txt; then echo "student could read the flag"; exit 1; fi
+              # ... but the SUID find can.
+              docker exec t sh -c 'find /etc/hostname -exec cat /root/flag.txt \;' | grep -qF "$FLAG"
+              ;;
+            ad-samba)
+              docker network create --internal labnet
+              docker run -d --name t --hostname dc --network labnet --cap-drop ALL \
+                --cap-add NET_BIND_SERVICE --cap-add CHOWN --cap-add SETUID --cap-add SETGID --cap-add DAC_OVERRIDE --cap-add FOWNER --cap-add KILL \
+                --security-opt no-new-privileges --memory 512m --pids-limit 256 -e LAB_FLAG_FILE=/run/flag.txt "$IMG"
+              printf '%s\n' "$FLAG" > flag.txt && docker cp flag.txt t:/run/flag.txt
+              wait_healthy t
+              docker exec t samba-tool user list | grep -q jdoe
+              docker exec t smbclient -N -L 127.0.0.1 | grep -q public
+              docker exec t sh -c 'sleep 3; smbclient -N //127.0.0.1/public -c "get .flag /tmp/f"; cat /tmp/f' | grep -qF "$FLAG"
+              ;;
+          esac
+          docker rm -f t >/dev/null
+          echo "$MACHINE: smoke test passed"
+
+  catalog:
+    needs: smoke
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: digest-*
+          path: digests
+          merge-multiple: true
+      - name: Build the catalog
+        run: |
+          python3 - <<'PY'
+          import json, pathlib
+          d = {p.name: p.read_text().strip() for p in pathlib.Path("digests").iterdir()}
+          pathlib.Path("digests.json").write_text(json.dumps(d, indent=2))
+          PY
+          python3 labs/tools/build_catalog.py --digests digests.json --out catalog.json --version "${GITHUB_REF_NAME}-${GITHUB_SHA::12}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lab-catalog
+          path: catalog.json
+      - name: Attach to the release (tags labs-v*)
+        if: startsWith(github.ref, 'refs/tags/labs-v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release create "$GITHUB_REF_NAME" catalog.json --title "Lab catalog $GITHUB_REF_NAME" --notes "Lab specs with every image pinned by digest." || gh release upload "$GITHUB_REF_NAME" catalog.json --clobber

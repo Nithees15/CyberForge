@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "title": "Acme Staff Portal: SQL injection",
+  "description": "A staff portal whose login pastes your input into its SQL. Get into the admin page.",
+  "difficulty": "basic",
+  "tags": ["web", "sqli"],
+  "networks_spec": [{ "name": "labnet", "internal": true }],
+  "services": [
+    {
+      "name": "portal",
+      "image": "@build:web-basic",
+      "ports": [{ "container": 8000, "description": "The portal, opened in your browser" }],
+      "healthcheck": { "test": ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"], "interval_seconds": 2, "retries": 20 },
+      "memory_limit_mb": 128,
+      "cpu_limit": 0.5
+    }
+  ],
+  "flags": [{ "name": "admin", "service": "portal", "env": "LAB_FLAG" }],
+  "flag_secret": "cf-web-sqli-login-7f3a9c1e5b2d",
+  "max_minutes": 90
+}
