@@ -1,11 +1,17 @@
 #!/bin/sh
 # Provisions the training domain on first start (each lab starts from a clean container), then
 # runs Samba in the foreground. The passwords are training values, on an isolated network only.
+# Extended attributes (Samba's NT ACLs) are kept in Samba's own database files (posix:eadb,
+# xattr_tdb), because writing "security." attributes to the filesystem needs CAP_SYS_ADMIN,
+# which labs never get.
 set -e
 if [ ! -f /var/lib/samba/private/sam.ldb ]; then
   samba-tool domain provision --realm=LAB.PRAGMO.TEST --domain=LAB --server-role=dc \
     --dns-backend=SAMBA_INTERNAL --adminpass='Adm1n!Lab2026' \
-    --use-xattrs=no --option="dns forwarder = 127.0.0.1" --option="vfs objects = dfs_samba4" >/dev/null
+    --option="dns forwarder = 127.0.0.1" \
+    --option="posix:eadb = /var/lib/samba/private/eadb.tdb" \
+    --option="xattr_tdb:file = /var/lib/samba/private/xattr.tdb" \
+    --option="vfs objects = dfs_samba4 acl_xattr xattr_tdb" >/dev/null
   cp /var/lib/samba/private/krb5.conf /etc/krb5.conf
   samba-tool user create jdoe 'Summer2024!' --given-name=John --surname=Doe >/dev/null
   samba-tool user create svc_backup 'Backup#2019' --description='Backup service account' >/dev/null

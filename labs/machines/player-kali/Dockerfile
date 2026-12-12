@@ -7,12 +7,16 @@ LABEL org.opencontainers.image.title="cyberforge-lab-player-kali" \
       org.opencontainers.image.description="The learner's attacker box for Pragmo and CyberForge labs, with its tools preinstalled." \
       org.opencontainers.image.source="https://github.com/Nithees15/CyberForge"
 ENV DEBIAN_FRONTEND=noninteractive
-RUN apt-get update \
+RUN set -e; apt-get update \
  && apt-get install -y --no-install-recommends \
       nmap ncat netcat-openbsd curl wget dnsutils iputils-ping net-tools iproute2 \
       smbclient ldap-utils python3 python3-impacket sqlmap hydra john \
-      vim-tiny less file jq ca-certificates \
+      vim-tiny less file jq ca-certificates libcap2-bin \
  && rm -rf /var/lib/apt/lists/* \
+ # Kali gives nmap file capabilities (raw sockets, admin). Labs run with every capability dropped
+ # except NET_RAW, and the kernel refuses to start a program whose file capabilities exceed
+ # that, so they are removed: nmap runs as a normal user (connect scans), as the courses expect.
+ && setcap -r /usr/lib/nmap/nmap 2>/dev/null || true \
  && useradd --create-home --shell /bin/bash learner
 WORKDIR /home/learner
 CMD ["sleep", "infinity"]
