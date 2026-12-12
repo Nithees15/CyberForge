@@ -32,8 +32,12 @@ sdk/typescript/dist/
 .vite/
 
 # --- Local runtime data ------------------------------------------------------
-data/
-storage/
+# Runtime folders only (a bare `storage/` also hid the source package
+# apps/backend/app/services/storage/, so a fresh clone could not start).
+/data/
+/storage/
+apps/backend/data/
+apps/backend/storage/
 *.sqlite
 *.sqlite3
 *.db
