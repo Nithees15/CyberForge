@@ -43,6 +43,8 @@ COPY seed/auth.log.txt /var/log/auth.log
 RUN set -e \
  # Files from a Windows checkout may have CRLF line endings: scripts and settings need LF.
  && find /usr/local/bin /opt /etc/shop /etc/systemd/system /etc/apt/sources.list.d /etc/sudo.conf /srv /home/student /var/log/shop /var/log/auth.log /tmp/build-repo.sh -type f -exec sed -i 's/\r$//' {} + \
+ # Files from a Windows checkout arrive executable: settings, pages and logs are 644, programs 755.
+ && find /etc/shop /etc/systemd/system /etc/apt/sources.list.d /etc/sudo.conf /srv /home/student /var/log/shop /var/log/auth.log -type f -exec chmod 644 {} + \
  && chmod 755 /usr/local/bin/* /opt/acme/bin/* /opt/shop/bin/* /tmp/build-repo.sh \
  && bash /tmp/build-repo.sh && rm /tmp/build-repo.sh \
  && rm -f /etc/apt/sources.list.d/debian.sources /etc/apt/sources.list \

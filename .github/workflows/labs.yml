@@ -25,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        machine: [web-basic, privesc-suid, ad-samba, player-kali, asm-x86, linux-box]
+        machine: [web-basic, privesc-suid, ad-samba, player-kali, asm-x86, linux-box, player-lite]
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-qemu-action@v3
@@ -63,7 +63,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        machine: [web-basic, privesc-suid, ad-samba, player-kali, asm-x86, linux-box]
+        machine: [web-basic, privesc-suid, ad-samba, player-kali, asm-x86, linux-box, player-lite]
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -153,7 +153,12 @@ jobs:
               ;;
             player-kali)
               docker run -d --name labtest --cap-drop ALL --cap-add NET_RAW --security-opt no-new-privileges --memory 512m --pids-limit 256 "$IMG"
-              docker exec -u learner labtest sh -c 'nmap --version && ping -c1 -W2 127.0.0.1 >/dev/null && nmap -sT -p 1 127.0.0.1 >/dev/null && sqlmap --version && smbclient --version && hydra -h | head -1 && ldapsearch -VV 2>&1 | head -1' 
+              docker exec -u learner labtest sh -c 'nmap --version && ping -c1 -W2 127.0.0.1 >/dev/null && nmap -sT -p 1 127.0.0.1 >/dev/null && sqlmap --version && smbclient --version && hydra -h | head -1 && ldapsearch -VV 2>&1 | head -1'
+              docker exec -u learner labtest sh -c 'command -v tcpdump arpspoof arping ssh tnftp swaks openssl snmpwalk mariadb ffuf nikto enum4linux-ng exiftool >/dev/null && python3 -c "import scapy.all, cryptography"'
+              ;;
+            player-lite)
+              docker run -d --name labtest --cap-drop ALL --cap-add NET_RAW --security-opt no-new-privileges --memory 128m --pids-limit 256 "$IMG"
+              docker exec labtest sh -c 'nmap --version && ncat --version && dig -v 2>&1 | head -1 && curl --version | head -1 && ping -c1 -W2 127.0.0.1 >/dev/null && nmap -sT -p 1 127.0.0.1 >/dev/null'
               ;;
           esac
           docker rm -f labtest >/dev/null

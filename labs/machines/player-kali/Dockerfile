@@ -12,6 +12,10 @@ RUN set -e; apt-get update \
       nmap ncat netcat-openbsd curl wget dnsutils iputils-ping net-tools iproute2 \
       smbclient ldap-utils python3 python3-impacket sqlmap hydra john \
       vim-tiny less file jq ca-certificates libcap2-bin \
+      # Wave 1 courses (docs/plan/outlines/wave1 in Pragmo): network, crypto, web and pentest tools.
+      # tshark is not here: Network Security's capture box (net-pcaps) carries it, to keep Kali small.
+      tcpdump dsniff arping openssh-client tnftp swaks openssl python3-scapy python3-cryptography \
+      snmp mariadb-client ffuf nikto enum4linux-ng libimage-exiftool-perl \
  && rm -rf /var/lib/apt/lists/* \
  # Kali gives nmap file capabilities (raw sockets, admin). Labs run with every capability dropped
  # except NET_RAW, and the kernel refuses to start a program whose file capabilities exceed
