@@ -7,7 +7,7 @@ LABEL org.opencontainers.image.title="cyberforge-lab-ad-samba" \
       org.opencontainers.image.source="https://github.com/Nithees15/CyberForge"
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
- && apt-get install -y --no-install-recommends samba winbind krb5-user ldb-tools smbclient ca-certificates \
+ && apt-get install -y --no-install-recommends samba samba-ad-dc samba-ad-provision winbind krb5-user ldb-tools smbclient ca-certificates \
  && rm -rf /var/lib/apt/lists/* /etc/samba/smb.conf
 COPY entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod 755 /usr/local/bin/entrypoint.sh
