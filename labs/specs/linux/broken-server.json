@@ -32,6 +32,7 @@
           "CHOWN",
           "DAC_OVERRIDE",
           "FOWNER",
+          "FSETID",
           "SETUID",
           "SETGID",
           "KILL",
