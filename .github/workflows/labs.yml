@@ -25,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        machine: [web-basic, privesc-suid, ad-samba, player-kali]
+        machine: [web-basic, privesc-suid, ad-samba, player-kali, asm-x86]
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-qemu-action@v3
@@ -38,12 +38,13 @@ jobs:
       - name: Image name
         id: name
         run: echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/cyberforge-lab-${{ matrix.machine }}" >> "$GITHUB_OUTPUT"
-      - name: Build and push (amd64, arm64)
+      - name: Build and push
         id: push
         uses: docker/build-push-action@v6
         with:
           context: labs/machines/${{ matrix.machine }}
-          platforms: linux/amd64,linux/arm64
+          # The assembly course is about x86-64: its toolchain is amd64 only (emulated on Apple Silicon).
+          platforms: ${{ matrix.machine == 'asm-x86' && 'linux/amd64' || 'linux/amd64,linux/arm64' }}
           push: true
           provenance: false
           tags: ${{ steps.name.outputs.image }}:${{ github.sha }}
@@ -62,7 +63,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        machine: [web-basic, privesc-suid, ad-samba, player-kali]
+        machine: [web-basic, privesc-suid, ad-samba, player-kali, asm-x86]
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -115,6 +116,24 @@ jobs:
               docker exec labtest samba-tool user list | grep -q jdoe
               docker exec labtest smbclient -N -L 127.0.0.1 | grep -q public
               docker exec labtest sh -c 'sleep 3; smbclient -N //127.0.0.1/public -c "get .flag /tmp/f"; cat /tmp/f' | grep -qF "$FLAG"
+              ;;
+            asm-x86)
+              docker run -d --name labtest --cap-drop ALL --security-opt no-new-privileges --memory 128m --pids-limit 256 "$IMG"
+              docker exec labtest sh -c 'cat > hello.asm <<ASM
+          global _start
+          section .text
+          _start: mov rax, 1
+                  mov rdi, 1
+                  lea rsi, [rel msg]
+                  mov rdx, 6
+                  syscall
+                  mov rax, 60
+                  xor rdi, rdi
+                  syscall
+          section .data
+          msg: db "hello", 10
+          ASM
+              nasm -f elf64 hello.asm -o hello.o && ld hello.o -o hello && ./hello' | grep -qx hello
               ;;
             player-kali)
               docker run -d --name labtest --cap-drop ALL --cap-add NET_RAW --security-opt no-new-privileges --memory 512m --pids-limit 256 "$IMG"
