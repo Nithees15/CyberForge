@@ -1,0 +1,4 @@
+#!/bin/bash
+# An export that hangs and ignores polite requests to stop (TERM). Only KILL ends it.
+trap '' TERM
+while :; do sleep 2 & wait $!; done

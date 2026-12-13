@@ -25,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        machine: [web-basic, privesc-suid, ad-samba, player-kali, asm-x86]
+        machine: [web-basic, privesc-suid, ad-samba, player-kali, asm-x86, linux-box]
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-qemu-action@v3
@@ -63,7 +63,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        machine: [web-basic, privesc-suid, ad-samba, player-kali, asm-x86]
+        machine: [web-basic, privesc-suid, ad-samba, player-kali, asm-x86, linux-box]
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -134,6 +134,22 @@ jobs:
           msg: db "hello", 10
           ASM
               nasm -f elf64 hello.asm -o hello.o && ld hello.o -o hello && ./hello' | grep -qx hello
+              ;;
+            linux-box)
+              # admin mode: sudo, the systemctl stand-in, the offline apt repository, cron.
+              docker run -d --name labtest --hostname box --cap-drop ALL --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER --cap-add SETUID --cap-add SETGID --cap-add KILL --cap-add AUDIT_WRITE \
+                --memory 128m --pids-limit 256 "$IMG" lab-init admin
+              wait_healthy labtest
+              docker exec -u student labtest bash -c 'S() { echo student | sudo -S -p "" "$@"; }
+                S systemctl enable --now shop && systemctl is-active shop && curl -fsS http://127.0.0.1:8080/ | grep -q "Acme Shop"
+                S apt-get update -qq && S apt-get install -y -qq acme-tools >/dev/null && hello-acme | grep -q Acme
+                man -w ls >/dev/null && ping -c1 -W2 127.0.0.1 >/dev/null && pgrep -x cron >/dev/null'
+              docker rm -f labtest >/dev/null
+              # explore mode: student without sudo (no new privileges), its processes and /data.
+              docker run -d --name labtest --hostname box --cap-drop ALL --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER --cap-add SETUID --cap-add SETGID --cap-add KILL \
+                --security-opt no-new-privileges --memory 128m --pids-limit 256 --tmpfs /data:rw,size=64m "$IMG" lab-init explore
+              wait_healthy labtest
+              docker exec -u student labtest bash -c 'pgrep -u deploy report-worker >/dev/null && pgrep -u student stuck-export >/dev/null && ! sudo -n true 2>/dev/null && df /data | grep -q tmpfs'
               ;;
             player-kali)
               docker run -d --name labtest --cap-drop ALL --cap-add NET_RAW --security-opt no-new-privileges --memory 512m --pids-limit 256 "$IMG"

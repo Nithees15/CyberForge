@@ -1,0 +1,10 @@
+#!/bin/bash
+# Debug logging left on after a fix: it fills /var/log/shop, then stops at about 90 % of it.
+f=/var/log/shop/debug.log
+line='DEBUG cart=4411 step=price-check took=3ms user=guest session=0f3a9c2e'
+total=$(df -k --output=size /var/log/shop | tail -n 1)
+while [ "$(df -k --output=used /var/log/shop | tail -n 1)" -lt $((total * 90 / 100)) ]; do
+  yes "$(date '+%F %T') $line" | head -n 20000 >> "$f"
+  sleep 0.2
+done
+while :; do sleep 60; done

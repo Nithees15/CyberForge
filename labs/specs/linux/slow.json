@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "title": "A slow Linux server",
+  "description": "Something on this Debian box keeps a CPU busy. You are student, without sudo.",
+  "difficulty": "basic",
+  "tags": [
+    "linux"
+  ],
+  "networks_spec": [
+    {
+      "name": "labnet",
+      "internal": true
+    }
+  ],
+  "services": [
+    {
+      "name": "box",
+      "description": "Debian 12, signed in as student",
+      "image": "@build:linux-box",
+      "command": "lab-init slow",
+      "is_entrypoint": true,
+      "shell": "/bin/bash",
+      "terminal_user": "student",
+      "terminal_dir": "/home/student",
+      "check_user": "root",
+      "capabilities": {
+        "drop": [
+          "ALL"
+        ],
+        "add": [
+          "CHOWN",
+          "DAC_OVERRIDE",
+          "FOWNER",
+          "SETUID",
+          "SETGID",
+          "KILL"
+        ]
+      },
+      "memory_limit_mb": 128,
+      "cpu_limit": 0.25,
+      "healthcheck": {
+        "test": [
+          "CMD-SHELL",
+          "test -f /run/lab-ready"
+        ],
+        "interval_seconds": 2,
+        "timeout_seconds": 3,
+        "retries": 30,
+        "start_period_seconds": 1
+      }
+    }
+  ],
+  "max_minutes": 30
+}

@@ -1,0 +1,80 @@
+#!/bin/bash
+# lab-init MODE: prepares linux-box for one of the Linux & Bash labs, then keeps the container up.
+# It runs as root (PID 1's child under Docker's init); the learner's terminal opens as "student".
+#   explore  student without sudo; processes to look at and stop; /data (tmpfs) filling up
+#   slow     explore, plus a process that keeps a CPU busy (the "slow server" lesson)
+#   admin    student with sudo (password: student); cron; the shop service installed, not started
+#   client   the learner's end of the network lab: nothing running, no sudo
+#   server   the far end of the network lab: dropbear SSH, a web page, a TCP service; user deploy
+#   broken   admin, plus four faults to find and fix (the capstone)
+set -u
+mode=${1:-explore}
+as() { local u=$1; shift; setsid setpriv --reuid="$u" --regid="$(id -g "$u")" --init-groups -- "$@" </dev/null >/dev/null 2>&1 & }
+
+common() {
+  hostname >/dev/null
+  mkdir -p /run/units /var/log/journal-lite
+  # Nobody can sudo unless the lab is an admin lab.
+  rm -f /etc/sudoers.d/student
+}
+
+explore() {
+  # A scheduler (deploy) that starts a worker: "what is running, who started it?"
+  as deploy /opt/acme/bin/acme-scheduler
+  # Two of the learner's own programs: one stops on TERM, one ignores it.
+  as student /opt/acme/bin/slow-sync
+  as student /opt/acme/bin/stuck-export
+  # /data is a 64 MB tmpfs: thumbnails fill it, and a deleted log is still held open.
+  if mountpoint -q /data; then
+    mkdir -p /data/uploads /data/cache/thumbnails /data/exports /data/tmp
+    for i in 1 2 3 4 5 6; do head -c 3M /dev/urandom > "/data/cache/thumbnails/batch-$i.bin"; done
+    head -c 1M /dev/urandom > /data/uploads/catalogue.pdf
+    printf 'order,total\n1001,25.00\n1002,13.50\n' > /data/exports/orders.csv
+    chown -R student:student /data
+    as student /opt/acme/bin/log-writer
+  fi
+}
+
+admin() {
+  echo 'student ALL=(ALL:ALL) ALL' > /etc/sudoers.d/student
+  chmod 440 /etc/sudoers.d/student
+  cron
+}
+
+server() {
+  /usr/sbin/dropbear -R -E -p 22 >>/var/log/dropbear.log 2>&1
+  busybox httpd -p 8080 -h /srv/intranet
+  ( while :; do busybox nc -l -p 9000 -e /opt/acme/bin/status-banner; done ) </dev/null >/dev/null 2>&1 &
+}
+
+broken() {
+  admin
+  # 1. The shop's settings readable only by root: the service (www-data) can't start.
+  chown root:root /etc/shop/shop.conf; chmod 600 /etc/shop/shop.conf
+  ln -sf /etc/systemd/system/shop.service /etc/systemd/system/multi-user.target.wants/shop.service
+  # 2. A debug log filling /var/log/shop (a 64 MB tmpfs, root's until handed over): it stops at about 90 %.
+  chown www-data:www-data /var/log/shop
+  printf '%s\n' '203.0.113.5 - - [13/Dec/2026:06:01:12 +0000] "GET / HTTP/1.1" 200 512' > /var/log/shop/access.log
+  chown www-data:www-data /var/log/shop/access.log
+  as www-data /opt/acme/bin/debug-logger
+  # 3. A runaway image job using all the CPU the lab has.
+  as deploy /opt/acme/bin/thumbnailer
+  # 4. deploy may run find as root: a root shell for anyone who is deploy.
+  echo 'deploy ALL=(root) NOPASSWD: /usr/bin/find' > /etc/sudoers.d/deploy; chmod 440 /etc/sudoers.d/deploy
+}
+
+common
+case $mode in
+  explore) explore ;;
+  slow) explore; as student /opt/acme/bin/img-resize ;;
+  admin) admin ;;
+  client) : ;;
+  server) server ;;
+  broken) broken ;;
+  *) echo "lab-init: unknown mode $mode" >&2; exit 2 ;;
+esac
+systemctl boot >/dev/null 2>&1
+echo "$mode" > /run/lab-mode
+touch /run/lab-ready
+# Stay up as lab-init (so "ps --forest" shows lab-init as the parent of what it started).
+while :; do sleep 3600; done

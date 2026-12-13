@@ -1,0 +1,4 @@
+#!/bin/sh
+# The TCP service on port 9000 of the network lab's server.
+echo "ACME-STATUS 1.2 ready"
+echo "orders: ok, payments: ok, stock: degraded"

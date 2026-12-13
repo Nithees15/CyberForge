@@ -1,0 +1,33 @@
+#!/bin/bash
+# journalctl: the stand-in journal of CyberForge's Linux labs (see systemctl). Reads what services
+# printed, with systemd's line format. Options: -u UNIT, -n N, -f, -e, -b, --no-pager, -r.
+set -u
+JOURNAL=/var/log/journal-lite
+units=(); n=; follow=0; reverse=0
+while [ $# -gt 0 ]; do
+  case $1 in
+    -u|--unit) shift; u=${1:-}; case $u in *.service) ;; *) u="$u.service" ;; esac; units+=("$u") ;;
+    -u*) u=${1#-u}; case $u in *.service) ;; *) u="$u.service" ;; esac; units+=("$u") ;;
+    -n|--lines) shift; n=${1:-10} ;;
+    -n*) n=${1#-n} ;;
+    -f|--follow) follow=1 ;;
+    -r|--reverse) reverse=1 ;;
+    -e|--pager-end) n=${n:-1000} ;;
+    -b|--boot|--no-pager|-x|--catalog|-q) ;;
+    --version) echo "journalctl (CyberForge lab stand-in for systemd 252)"; exit 0 ;;
+    *) echo "journalctl: unknown option $1" >&2; exit 1 ;;
+  esac
+  shift
+done
+files=()
+if [ ${#units[@]} -eq 0 ]; then
+  for f in "$JOURNAL"/*.log; do [ -f "$f" ] && files+=("$f"); done
+else
+  for u in "${units[@]}"; do [ -f "$JOURNAL/$u.log" ] && files+=("$JOURNAL/$u.log"); done
+fi
+if [ ${#files[@]} -eq 0 ]; then echo "-- No entries --"; exit 0; fi
+show() { if [ ${#files[@]} -eq 1 ]; then cat "${files[0]}"; else cat "${files[@]}" | sort -s -k1,1M -k2,2n -k3,3; fi; }
+if [ "$follow" = 1 ]; then exec tail -n "${n:-10}" -F "${files[@]}"; fi
+if [ "$reverse" = 1 ]; then show | tac | { [ -n "$n" ] && head -n "$n" || cat; }
+elif [ -n "$n" ]; then show | tail -n "$n"
+else show; fi

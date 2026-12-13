@@ -1,0 +1,5 @@
+#!/bin/bash
+# Copies files to the backup server, very slowly. Stops cleanly when asked (TERM).
+trap 'echo "slow-sync: stopping" >&2; exit 0' TERM
+# sleep in the background and wait, so TERM is handled at once.
+while :; do sleep 2 & wait $!; done

@@ -1,0 +1,147 @@
+#!/bin/bash
+# systemctl: a small stand-in for systemd's systemctl in CyberForge's Linux labs (linux-box).
+# Real systemd needs privileges that lab containers never get, so this script reads the same unit
+# files (/etc/systemd/system/*.service) and answers the everyday commands the same way:
+# status, start, stop, restart, enable, disable, is-active, is-enabled, list-units, daemon-reload,
+# cat. Services run as their User= with setpriv; their output goes to the stand-in journal that
+# journalctl reads. "systemctl --version" says it is a stand-in.
+set -u
+UNITS=/etc/systemd/system
+WANTS=$UNITS/multi-user.target.wants
+STATE=/run/units
+JOURNAL=/var/log/journal-lite
+HOST=$(hostname)
+
+stamp() { date '+%b %d %H:%M:%S'; }
+log() { # unit, process name, pid, message
+  mkdir -p "$JOURNAL" 2>/dev/null
+  printf '%s %s %s[%s]: %s\n' "$(stamp)" "$HOST" "$2" "$3" "$4" >> "$JOURNAL/$1.log" 2>/dev/null
+}
+norm() { case "$1" in *.service) echo "$1" ;; *) echo "$1.service" ;; esac; }
+key() { # file, section key -> value (first match)
+  sed -n "s/^[[:space:]]*$2[[:space:]]*=[[:space:]]*//p" "$1" | head -n 1
+}
+need_root() {
+  if [ "$(id -u)" != 0 ]; then
+    echo "Failed to $1 $2: Interactive authentication required." >&2
+    echo "See system logs and 'systemctl status $2' for details." >&2
+    exit 1
+  fi
+}
+unit_file() { [ -f "$UNITS/$1" ] && echo "$UNITS/$1"; }
+# /proc, not kill -0: anyone may ask about a service another user runs.
+pid_of() { local p; p=$(cat "$STATE/$1.pid" 2>/dev/null) || return 1; [ -n "$p" ] && [ -d "/proc/$p" ] && echo "$p"; }
+enabled() { [ -e "$WANTS/$1" ]; }
+
+active_state() { # -> active | failed | inactive
+  if pid_of "$1" >/dev/null; then echo active
+  elif [ -f "$STATE/$1.failed" ]; then echo failed
+  else echo inactive; fi
+}
+
+start() {
+  local u=$1 f exec user dir name pid
+  f=$(unit_file "$u") || { echo "Failed to start $u: Unit $u not found." >&2; return 5; }
+  pid_of "$u" >/dev/null && return 0
+  exec=$(key "$f" ExecStart); user=$(key "$f" User); dir=$(key "$f" WorkingDirectory)
+  name=$(basename "${exec%% *}")
+  mkdir -p "$STATE"; rm -f "$STATE/$u.failed"
+  # The service gets a session of its own (setsid), so it outlives the terminal and sudo that
+  # started it; it keeps this subshell's PID, which is its Main PID. Its output goes to the journal.
+  (
+    trap '' HUP
+    cd "${dir:-/}" 2>/dev/null || cd /
+    if [ -n "$user" ] && [ "$user" != root ]; then
+      exec setsid setpriv --reuid="$user" --regid="$(id -g "$user")" --init-groups --reset-env -- /bin/sh -c "exec $exec"
+    fi
+    exec setsid /bin/sh -c "exec $exec"
+  ) < /dev/null > >(trap '' HUP; while IFS= read -r line; do log "$u" "$name" "$(cat "$STATE/$u.pid" 2>/dev/null)" "$line"; done) 2>&1 &
+  pid=$!
+  echo "$pid" > "$STATE/$u.pid"
+  date '+%a %Y-%m-%d %H:%M:%S %Z' > "$STATE/$u.since"
+  log "$u" systemd 1 "Started $u - $(key "$f" Description)."
+  # A service that dies at once is "failed", as with systemd's simple services.
+  sleep 0.6
+  if [ ! -d "/proc/$pid" ]; then
+    wait "$pid" 2>/dev/null; local code=$?
+    rm -f "$STATE/$u.pid"; echo "$code" > "$STATE/$u.failed"
+    date '+%a %Y-%m-%d %H:%M:%S %Z' > "$STATE/$u.since"
+    log "$u" systemd 1 "$u: Main process exited, code=exited, status=$code/FAILURE"
+    log "$u" systemd 1 "$u: Failed with result 'exit-code'."
+  fi
+  return 0
+}
+
+stop() {
+  local u=$1 p
+  p=$(pid_of "$u") || { rm -f "$STATE/$u.failed"; return 0; }
+  kill -TERM -- "-$p" 2>/dev/null || kill -TERM "$p" 2>/dev/null
+  pkill -TERM -P "$p" 2>/dev/null
+  for _ in 1 2 3 4 5 6 7 8 9 10; do [ -d "/proc/$p" ] || break; sleep 0.2; done
+  kill -KILL "$p" 2>/dev/null; pkill -KILL -P "$p" 2>/dev/null
+  rm -f "$STATE/$u.pid" "$STATE/$u.failed"
+  date '+%a %Y-%m-%d %H:%M:%S %Z' > "$STATE/$u.since"
+  log "$u" systemd 1 "Stopped $u - $(key "$UNITS/$u" Description)."
+}
+
+status() {
+  local u=$1 f st p since desc dot code
+  f=$(unit_file "$u") || { echo "Unit $u could not be found." >&2; return 4; }
+  st=$(active_state "$u"); desc=$(key "$f" Description)
+  since=$(cat "$STATE/$u.since" 2>/dev/null)
+  case $st in active) dot='●' ;; failed) dot='×' ;; *) dot='○' ;; esac
+  echo "$dot $u - $desc"
+  echo "     Loaded: loaded ($f; $(enabled "$u" && echo enabled || echo disabled); preset: enabled)"
+  case $st in
+    active) p=$(pid_of "$u"); echo "     Active: active (running) since $since"
+            echo "   Main PID: $p ($(ps -o comm= -p "$p" 2>/dev/null))" ;;
+    failed) code=$(cat "$STATE/$u.failed"); echo "     Active: failed (Result: exit-code) since $since"
+            echo "    Process: ExecStart=$(key "$f" ExecStart) (code=exited, status=$code/FAILURE)" ;;
+    *) echo "     Active: inactive (dead)${since:+ since $since}" ;;
+  esac
+  if [ -f "$JOURNAL/$u.log" ]; then echo; tail -n 10 "$JOURNAL/$u.log"; fi
+  [ "$st" = active ]
+}
+
+list_units() {
+  printf '  %-28s %-7s %-8s %-8s %s\n' UNIT LOAD ACTIVE SUB DESCRIPTION
+  local f u st sub n=0
+  for f in "$UNITS"/*.service; do
+    [ -f "$f" ] || continue
+    u=$(basename "$f"); st=$(active_state "$u")
+    case $st in active) sub=running ;; failed) sub=failed ;; *) sub=dead ;; esac
+    [ "${ALL:-0}" = 1 ] || [ "$st" != inactive ] || continue
+    printf '  %-28s %-7s %-8s %-8s %s\n' "$u" loaded "$st" "$sub" "$(key "$f" Description)"; n=$((n + 1))
+  done
+  echo; echo "$n loaded units listed."
+}
+
+[ $# -eq 0 ] && { list_units; exit 0; }
+case "$1" in
+  --version|-V) echo "systemctl (CyberForge lab stand-in for systemd 252)"; echo "Not the real systemd: lab machines can't run it. Same unit files, same everyday commands."; exit 0 ;;
+  --no-pager|-q|--quiet) shift; exec "$0" "$@" ;;
+esac
+cmd=$1; shift
+ALL=0; args=()
+for a in "$@"; do case $a in --all|-a) ALL=1 ;; --no-pager|-q|--quiet|--now) [ "$a" = --now ] && NOW=1 ;; *) args+=("$(norm "$a")") ;; esac; done
+rc=0
+case $cmd in
+  status) [ ${#args[@]} -eq 0 ] && { list_units; exit 0; }; for u in "${args[@]}"; do status "$u" || rc=3; done ;;
+  start) for u in "${args[@]}"; do need_root start "$u"; start "$u" || rc=$?; done ;;
+  stop) for u in "${args[@]}"; do need_root stop "$u"; stop "$u"; done ;;
+  restart|reload|try-restart|reload-or-restart) for u in "${args[@]}"; do need_root restart "$u"; unit_file "$u" >/dev/null || { echo "Failed to restart $u: Unit $u not found." >&2; rc=5; continue; }; stop "$u"; start "$u" || rc=$?; done ;;
+  enable) for u in "${args[@]}"; do need_root enable "$u"; f=$(unit_file "$u") || { echo "Failed to enable unit: Unit file $u does not exist." >&2; rc=1; continue; }
+            if ! enabled "$u"; then mkdir -p "$WANTS"; ln -s "$f" "$WANTS/$u"; echo "Created symlink $WANTS/$u → $f."; fi
+            [ "${NOW:-0}" = 1 ] && start "$u"; done ;;
+  disable) for u in "${args[@]}"; do need_root disable "$u"; if enabled "$u"; then rm -f "$WANTS/$u"; echo "Removed \"$WANTS/$u\"."; fi; [ "${NOW:-0}" = 1 ] && stop "$u"; done ;;
+  is-active) for u in "${args[@]}"; do s=$(active_state "$u"); echo "$s"; [ "$s" = active ] || rc=3; done ;;
+  is-enabled) for u in "${args[@]}"; do if ! unit_file "$u" >/dev/null; then echo "Failed to get unit file state for $u: No such file or directory" >&2; rc=1; elif enabled "$u"; then echo enabled; else echo disabled; rc=1; fi; done ;;
+  is-failed) for u in "${args[@]}"; do s=$(active_state "$u"); echo "$s"; [ "$s" = failed ] || rc=1; done ;;
+  list-units) list_units ;;
+  list-unit-files) printf '%-28s %-9s %s\n' "UNIT FILE" STATE PRESET; for f in "$UNITS"/*.service; do [ -f "$f" ] || continue; u=$(basename "$f"); printf '%-28s %-9s %s\n' "$u" "$(enabled "$u" && echo enabled || echo disabled)" enabled; done ;;
+  cat) for u in "${args[@]}"; do f=$(unit_file "$u") || { echo "No files found for $u." >&2; rc=1; continue; }; echo "# $f"; cat "$f"; done ;;
+  daemon-reload) need_root daemon-reload "units"; : ;;
+  boot) for f in "$WANTS"/*.service; do [ -e "$f" ] && start "$(basename "$f")"; done ;; # used by lab-init
+  *) echo "Unknown command verb '$cmd'." >&2; rc=1 ;;
+esac
+exit $rc

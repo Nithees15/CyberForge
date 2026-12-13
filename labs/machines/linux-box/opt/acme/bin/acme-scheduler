@@ -1,0 +1,3 @@
+#!/bin/bash
+# Acme's job scheduler: keeps one report worker running.
+while :; do /opt/acme/bin/report-worker; sleep 5; done

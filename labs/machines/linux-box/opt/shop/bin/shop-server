@@ -1,0 +1,9 @@
+#!/bin/sh
+# The Acme shop's web server: reads its settings, then serves the shop's pages (busybox httpd).
+CONF=/etc/shop/shop.conf
+if [ ! -r "$CONF" ]; then echo "shop-server: cannot read $CONF: Permission denied" >&2; exit 1; fi
+. "$CONF"
+case "${PORT:-}" in ''|*[!0-9]*) echo "shop-server: $CONF: PORT must be a number, not '${PORT:-}'" >&2; exit 2 ;; esac
+[ -d "${ROOT:-}" ] || { echo "shop-server: $CONF: ROOT '${ROOT:-}' is not a folder" >&2; exit 2; }
+echo "shop-server: serving $ROOT on port $PORT"
+exec busybox httpd -f -v -p "$PORT" -h "$ROOT"

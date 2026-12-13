@@ -1,0 +1,86 @@
+{
+  "version": 1,
+  "title": "Two Linux machines on a network",
+  "description": "Your box and a server on an internal network: a web page, a TCP service and SSH.",
+  "difficulty": "basic",
+  "tags": [
+    "linux",
+    "networking"
+  ],
+  "networks_spec": [
+    {
+      "name": "labnet",
+      "internal": true
+    }
+  ],
+  "services": [
+    {
+      "name": "box",
+      "description": "Your machine, signed in as student",
+      "image": "@build:linux-box",
+      "command": "lab-init client",
+      "is_entrypoint": true,
+      "shell": "/bin/bash",
+      "terminal_user": "student",
+      "terminal_dir": "/home/student",
+      "check_user": "root",
+      "capabilities": {
+        "drop": [
+          "ALL"
+        ],
+        "add": [
+          "DAC_OVERRIDE",
+          "SETUID",
+          "SETGID"
+        ]
+      },
+      "memory_limit_mb": 96,
+      "cpu_limit": 0.25,
+      "healthcheck": {
+        "test": [
+          "CMD-SHELL",
+          "test -f /run/lab-ready"
+        ],
+        "interval_seconds": 2,
+        "timeout_seconds": 3,
+        "retries": 30,
+        "start_period_seconds": 1
+      }
+    },
+    {
+      "name": "server",
+      "description": "The server: SSH, a web page and a TCP service",
+      "image": "@build:linux-box",
+      "command": "lab-init server",
+      "shell": "/bin/bash",
+      "capabilities": {
+        "drop": [
+          "ALL"
+        ],
+        "add": [
+          "CHOWN",
+          "DAC_OVERRIDE",
+          "FOWNER",
+          "SETUID",
+          "SETGID",
+          "KILL",
+          "NET_BIND_SERVICE",
+          "AUDIT_WRITE"
+        ]
+      },
+      "memory_limit_mb": 96,
+      "cpu_limit": 0.25,
+      "healthcheck": {
+        "test": [
+          "CMD-SHELL",
+          "test -f /run/lab-ready"
+        ],
+        "interval_seconds": 2,
+        "timeout_seconds": 3,
+        "retries": 30,
+        "start_period_seconds": 1
+      }
+    }
+  ],
+  "max_minutes": 60
+}

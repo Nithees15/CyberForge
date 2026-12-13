@@ -1,0 +1,2 @@
+# The lab has no internet: packages come from Acme's own repository on this machine.
+deb [trusted=yes] file:/srv/repo ./

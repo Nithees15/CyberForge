@@ -1,0 +1,7 @@
+#!/bin/bash
+# Writes a session log, then the log is deleted while still open: df counts it, du doesn't.
+exec 3>/data/tmp/session.log
+head -c 8M /dev/zero >&3
+rm -f /data/tmp/session.log
+# Only this process holds the file (not its sleep): stopping it frees the space.
+while :; do sleep 60 3>&- & wait $!; done

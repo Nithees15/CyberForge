@@ -1,0 +1,63 @@
+{
+  "version": 1,
+  "title": "A broken Linux server",
+  "description": "The shop stopped working overnight. Find and fix what is wrong. You are student, with sudo (password: student).",
+  "difficulty": "intermediate",
+  "tags": [
+    "linux",
+    "troubleshooting"
+  ],
+  "networks_spec": [
+    {
+      "name": "labnet",
+      "internal": true
+    }
+  ],
+  "services": [
+    {
+      "name": "box",
+      "description": "The broken shop server",
+      "image": "@build:linux-box",
+      "command": "lab-init broken",
+      "is_entrypoint": true,
+      "shell": "/bin/bash",
+      "terminal_user": "student",
+      "terminal_dir": "/home/student",
+      "check_user": "root",
+      "capabilities": {
+        "drop": [
+          "ALL"
+        ],
+        "add": [
+          "CHOWN",
+          "DAC_OVERRIDE",
+          "FOWNER",
+          "SETUID",
+          "SETGID",
+          "KILL",
+          "AUDIT_WRITE"
+        ]
+      },
+      "memory_limit_mb": 192,
+      "cpu_limit": 0.5,
+      "healthcheck": {
+        "test": [
+          "CMD-SHELL",
+          "test -f /run/lab-ready"
+        ],
+        "interval_seconds": 2,
+        "timeout_seconds": 3,
+        "retries": 30,
+        "start_period_seconds": 1
+      },
+      "setuid": true,
+      "volumes": [
+        {
+          "type": "tmpfs",
+          "target": "/var/log/shop"
+        }
+      ]
+    }
+  ],
+  "max_minutes": 90
+}

@@ -1,0 +1,3 @@
+#!/bin/bash
+# Resizes product images... and never stops trying. Uses all the CPU the lab allows.
+while :; do :; done

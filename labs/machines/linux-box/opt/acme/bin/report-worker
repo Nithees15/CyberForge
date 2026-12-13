@@ -1,0 +1,3 @@
+#!/bin/bash
+# Builds the nightly sales report (slowly).
+while :; do sleep 60 & wait $!; done

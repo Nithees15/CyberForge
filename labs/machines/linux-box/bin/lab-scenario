@@ -1,0 +1,12 @@
+#!/bin/bash
+# lab-scenario NAME: replays something that happened on the server, for a lesson to work on.
+#   bad-deploy   this morning's deployment: a typo in the shop's settings (lesson 7.2)
+set -eu
+[ "$(id -u)" = 0 ] || { echo "lab-scenario: run it with sudo" >&2; exit 1; }
+case ${1:-} in
+  bad-deploy)
+    sed -i 's/^PORT=.*/PORT=8O80/' /etc/shop/shop.conf
+    systemctl restart shop
+    echo "Deployed: the shop was restarted with this morning's settings." ;;
+  *) echo "usage: sudo lab-scenario bad-deploy" >&2; exit 2 ;;
+esac

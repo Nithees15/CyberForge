@@ -1,0 +1,12 @@
+[Unit]
+Description=Acme shop web server
+After=network.target
+
+[Service]
+User=www-data
+ExecStart=/opt/shop/bin/shop-server
+WorkingDirectory=/srv/shop
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
