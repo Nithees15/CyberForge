@@ -25,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        machine: [web-basic, privesc-suid, ad-samba, player-kali, asm-x86, linux-box, player-lite]
+        machine: [web-basic, privesc-suid, ad-samba, player-kali, asm-x86, linux-box, player-lite, net-dns]
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-qemu-action@v3
@@ -63,7 +63,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        machine: [web-basic, privesc-suid, ad-samba, player-kali, asm-x86, linux-box, player-lite]
+        machine: [web-basic, privesc-suid, ad-samba, player-kali, asm-x86, linux-box, player-lite, net-dns]
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -159,6 +159,18 @@ jobs:
             player-lite)
               docker run -d --name labtest --cap-drop ALL --cap-add NET_RAW --security-opt no-new-privileges --memory 128m --pids-limit 256 "$IMG"
               docker exec labtest sh -c 'nmap --version && ncat --version && dig -v 2>&1 | head -1 && curl --version | head -1 && ping -c1 -W2 127.0.0.1 >/dev/null && nmap -sT -p 1 127.0.0.1 >/dev/null'
+              ;;
+            net-dns)
+              # It answers for shop.lab with the address of the machine called "web" (any container here).
+              docker network create --internal labnet
+              docker run -d --name web --network labnet --cap-drop ALL --security-opt no-new-privileges "$IMG" sleep 600
+              docker run -d --name labtest --network labnet --cap-drop ALL --cap-add NET_BIND_SERVICE --cap-add SETUID --cap-add SETGID \
+                --security-opt no-new-privileges --memory 64m --pids-limit 256 "$IMG"
+              wait_healthy labtest
+              docker exec labtest pgrep -x dnsmasq >/dev/null || docker exec labtest sh -c 'grep -qs dnsmasq /proc/1/comm'
+              WEB="$(docker inspect --format '{{.NetworkSettings.Networks.labnet.IPAddress}}' web)"
+              docker exec labtest grep -qx "host-record=shop.lab,$WEB" /run/dnsmasq.conf
+              docker rm -f web >/dev/null
               ;;
           esac
           docker rm -f labtest >/dev/null

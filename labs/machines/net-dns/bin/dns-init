@@ -1,0 +1,26 @@
+#!/bin/sh
+# dns-init: waits for the lab's "web" machine, then serves the shop.lab zone on port 53.
+# Docker picks the addresses, so web's is looked up here at every start.
+set -eu
+web=
+for _ in $(seq 1 60); do
+  web=$(getent ahostsv4 "${DNS_WEB_HOST:-web}" | awk 'NR == 1 { print $1 }') || true
+  [ -n "$web" ] && break
+  sleep 0.5
+done
+[ -n "$web" ] || { echo "dns-init: no machine called ${DNS_WEB_HOST:-web}" >&2; exit 1; }
+cat > /run/dnsmasq.conf <<CONF
+# Only what is written here: no forwarding, no /etc/hosts.
+no-resolv
+no-hosts
+local=/lab/
+host-record=shop.lab,$web
+host-record=mail.shop.lab,192.0.2.25
+cname=www.shop.lab,shop.lab
+mx-host=shop.lab,mail.shop.lab,10
+txt-record=shop.lab,"v=spf1 mx -all"
+auth-ttl=300
+local-ttl=300
+CONF
+touch /run/lab-ready
+exec dnsmasq --keep-in-foreground --user=root --conf-file=/run/dnsmasq.conf --log-facility=-
